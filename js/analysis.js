@@ -273,7 +273,7 @@ export const FASE = {
 };
 
 // Misi hari ini: daftar tugas + status selesai (dihitung dari riwayat hari ini)
-export function dailyMissions(me, an, bank, history) {
+function freshMissions(me, an, bank, history) {
   const P = programInfo(me, an); const today = dayKey();
   const todayAtt = history.attempts.filter(a => dayKey(a.finished_at) === today);
   const done = pred => todayAtt.some(pred);
@@ -295,6 +295,9 @@ export function dailyMissions(me, an, bank, history) {
       const cand = an.materi.filter(m => m.lanKode && (m.kuis ?? -1) >= 80 && (m.kuisL ?? -1) < 80).sort((a, b) => b.level - a.level || (b.post / (b.subtes === 'TKP' ? 5 : 1)) - (a.post / (a.subtes === 'TKP' ? 5 : 1)));
       if (cand[0]) kode = cand[0].lanKode;
     }
+    // modul yang sudah dituntaskan hari ini tetap menjadi misi hari ini (mis. dibuka dari perangkat lain)
+    const tuntasHariIni = [...an.mp.values()].find(p => p.kode && (String(p.kode).startsWith('UMUM') ? p.read_at && dayKey(p.read_at) === today : p.kuis_at && dayKey(p.kuis_at) === today && p.kuis_skor >= 80));
+    if (tuntasHariIni) kode = tuntasHariIni.kode;
     const mod = bank.modules.find(x => x.kode === kode);
     if (mod) {
       const p = an.mp.get(kode);
@@ -304,7 +307,8 @@ export function dailyMissions(me, an, bank, history) {
   }
   const nH = CONFIG.HARIAN.TWK + CONFIG.HARIAN.TIU + CONFIG.HARIAN.TKP;
   M.push({ id: 'harian', judul: `Latihan adaptif ${nH} soal`, ket: 'Fokus ke materi terlemah; tingkat kesulitan menyesuaikan akurasimu.', done: done(a => a.mode === 'harian'), act: 'harian' });
-  const due = an.dueIds.length + Math.min(an.genWrong.length, 5);
+  const genDue = an.genWrong.filter(x => Date.now() - x.ts >= 20 * 3600e3).length;
+  const due = an.dueIds.length + Math.min(genDue, 5);
   if (due >= 3) M.push({ id: 'ulang', judul: `Ulang ${Math.min(10, due)} soal yang pernah salah`, ket: 'Pengulangan berjarak: soal salah muncul lagi besoknya dengan pilihan diacak atau soal kembar.', done: done(a => a.mode === 'ulang'), act: 'ulang' });
   if (P.fase !== 'fondasi') M.push({ id: 'sprint', judul: 'Sprint TIU: 10 soal hitung dalam 8 menit', ket: 'Melatih kecepatan ke tempo SKD (± 48 detik/soal).', done: done(a => (a.judul || '').startsWith('Sprint')), act: 'sprint' });
   // ritual mingguan berdasarkan hari ke-n program
@@ -369,3 +373,42 @@ export function weeklyReport(an) {
   return { grade, lines, target, levelUps, soal };
 }
 export { genId };
+
+// Status selesai sebuah misi, dihitung dari riwayat hari ini
+function missionDone(m, an, history, today) {
+  const todayAtt = history.attempts.filter(a => dayKey(a.finished_at) === today);
+  const done = pred => todayAtt.some(pred);
+  switch (m.act) {
+    case 'diag': return history.attempts.some(a => a.mode === 'diagnostik');
+    case 'modul': { const p = an.mp.get(m.kode); return String(m.kode).startsWith('UMUM') ? !!(p?.read_at && dayKey(p.read_at) === today) : !!(p?.kuis_at && dayKey(p.kuis_at) === today && p.kuis_skor >= 80); }
+    case 'harian': return done(a => a.mode === 'harian');
+    case 'ulang': return done(a => a.mode === 'ulang');
+    case 'sprint': return done(a => (a.judul || '').startsWith('Sprint'));
+    case 'mini30': return done(a => a.mode === 'mini');
+    case 'tryout': return done(a => a.mode === 'tryout');
+  }
+  return false;
+}
+
+// Daftar misi dibekukan sekali per hari (per pengguna, per perangkat) supaya misi yang sudah
+// dikerjakan tetap tampil sebagai selesai dan tidak diganti misi baru di hari yang sama.
+export function dailyMissions(me, an, bank, history) {
+  const today = dayKey();
+  const fresh = freshMissions(me, an, bank, history);
+  const key = `cpns_misi_${me?.id || 'x'}`;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+  let plan;
+  if (saved && saved.day === today && Array.isArray(saved.M) && saved.M.length) {
+    plan = saved.M;
+    // hari diagnostik: setelah diagnostik selesai, tambahkan misi reguler sekali saja
+    if (plan.length === 1 && plan[0].act === 'diag' && fresh.M[0]?.act !== 'diag') {
+      plan = [plan[0], ...fresh.M.map(({ done, ...m }) => m)];
+    }
+  } else {
+    plan = fresh.M.map(({ done, ...m }) => m);
+  }
+  try { localStorage.setItem(key, JSON.stringify({ day: today, M: plan })); } catch {}
+  const M = plan.map(m => ({ ...m, done: missionDone(m, an, history, today) }));
+  return { P: fresh.P, M };
+}
