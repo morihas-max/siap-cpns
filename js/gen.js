@@ -1,6 +1,8 @@
 // Generator soal TIU otomatis. Setiap soal ditentukan oleh {t: tipe, l: level 1-3, s: seed},
 // sehingga soal yang sama selalu bisa dibangun ulang (untuk pembahasan & riwayat).
 // Kunci dihitung oleh kode, bukan ditulis manual.
+import { genAnalitis } from './gen_analitis.js';
+import { genInduktif } from './gen_induktif.js';
 
 // ------------------------------------------------------------------ utilitas
 function rng(seed) {
@@ -422,6 +424,8 @@ export const GEN_TYPES = {
   serial: { materi: 'Serial', fn: genSerial },
   analogi: { materi: 'Analogi figural', fn: genAnalogi },
   matriks: { materi: 'Penalaran matriks', fn: genMatriks },
+  analitis: { materi: 'Analitis', fn: (R, l) => genAnalitis(R, l, build, base) },
+  induktif: { materi: 'Penalaran induktif', fn: (R, l) => genInduktif(R, l, build, base) },
 };
 export const GEN_BY_MATERI = Object.fromEntries(Object.entries(GEN_TYPES).map(([t, v]) => [v.materi, t]));
 export const genId = g => `g-${g.t}-${g.l}-${g.s}`;
@@ -433,7 +437,7 @@ export function generate(g) {
   if (cache.has(id)) return cache.get(id);
   const T = GEN_TYPES[g.t]; if (!T) return null;
   let q = null; let s = g.s;
-  for (let i = 0; i < 8 && !q; i++) { q = T.fn(rng(s), g.l); s += 7919; }
+  for (let i = 0; i < 30 && !q; i++) { q = T.fn(rng(s), g.l); s += 7919; }
   if (!q) return null;
   q.id = id; q.kode = id.toUpperCase(); q.gen = { t: g.t, l: g.l, s: g.s };
   cache.set(id, q);

@@ -26,6 +26,11 @@ export const LEVELS = [
 export const CURRICULUM = ['UMUM-01', 'TIU-01', 'TWK-04', 'TKP-01', 'TIU-04', 'TWK-01', 'TKP-02', 'TIU-05', 'TWK-02', 'TKP-03',
   'TIU-02', 'TWK-03', 'TKP-04', 'TIU-06', 'TWK-05', 'TKP-05', 'TIU-07', 'TKP-06', 'TIU-03', 'TIU-08', 'TIU-09', 'TIU-10'];
 
+// Modul lanjutan berkode akhiran L (mis. TWK-01L); terbuka setelah modul dasarnya tuntas
+export const isLanjut = kode => /L$/.test(kode || '');
+export const baseKode = kode => String(kode).replace(/L$/, '');
+export const lanjutTerbuka = (an, kode) => !isLanjut(kode) || (an.mp.get(baseKode(kode))?.kuis_skor ?? -1) >= 80;
+
 export function mastery(subtes, s) {
   if (!s || !s.n) return null;
   return subtes === 'TKP' ? (s.skor / s.n) / 5 * 100 : (s.benar / s.n) * 100;
@@ -76,23 +81,25 @@ export function analyze(bank, history) {
     const slow = avgTime != null && stAll.n >= 5 && avgTime > CONFIG.TARGET_DETIK[S] * 1.25;
     const hard = m.all.filter(a => (a.tingkat || 2) >= 3); const sh = sumUp(hard);
     const hardAcc = sh.n ? (S === 'TKP' ? sh.skor / sh.n / 5 : sh.benar / sh.n) : null;
-    const mods = bank.modules.filter(x => x.subtes === S && x.materi === m.materi);
+    const mods = bank.modules.filter(x => x.subtes === S && x.materi === m.materi && !isLanjut(x.kode));
+    const lan = bank.modules.find(x => x.subtes === S && x.materi === m.materi && isLanjut(x.kode));
     const read = mods.some(x => mp.get(x.kode)?.read_at);
     const kuis = Math.max(-1, ...mods.map(x => mp.get(x.kode)?.kuis_skor ?? -1));
+    const kuisL = lan ? (mp.get(lan.kode)?.kuis_skor ?? -1) : null;
     const tgt = TARGET[S];
     const meets = S === 'TKP' ? post >= tgt : post >= tgt;
     let level = 0;
     if (read || stAll.n > 0) level = 1;
     if (stAll.n >= 10) level = 2;
     if (stAll.n >= 20 && meets) level = 3;
-    if (level === 3 && stAll.n >= 40 && (S === 'TKP' ? post >= 4.3 : post >= tgt + 0.12) && !slow && (hardAcc == null || hardAcc >= 0.6)) level = 4;
+    if (level === 3 && stAll.n >= 40 && (S === 'TKP' ? post >= 4.3 : post >= tgt + 0.12) && !slow && (hardAcc == null || hardAcc >= 0.6) && (kuisL == null || kuisL >= 80)) level = 4;
     // tren 14 hari vs sebelumnya
     const cut14 = now - 14 * 864e5;
     const sr = sumUp(m.all.filter(a => a.ts >= cut14)), so = sumUp(m.all.filter(a => a.ts < cut14));
     const toPct = s => s.n ? (S === 'TKP' ? s.skor / s.n / 5 * 100 : s.benar / s.n * 100) : null;
     const trend = sr.n >= 5 && so.n >= 5 ? toPct(sr) - toPct(so) : null;
     return { ...m, seen: m.seen.size, n: stAll.n, nRecent: st.n, benar: stAll.benar, skor: stAll.skor, post, var: var_, raw, recentRaw,
-      mastery: mastery(S, stAll), avgTime, slow, hardAcc, level, read, kuis, trend,
+      mastery: mastery(S, stAll), avgTime, slow, hardAcc, level, read, kuis, kuisL, lanKode: lan?.kode || null, trend,
       adaptLevel: !s15.n || s15.n < 5 ? 1 : recentRaw < 0.5 ? 1 : recentRaw < 0.75 ? 2 : 3 };
   });
 
@@ -281,13 +288,18 @@ export function dailyMissions(me, an, bank, history) {
     let kode = CURRICULUM.find(k => { const p = an.mp.get(k); return k.startsWith('UMUM') ? !p?.read_at : (p?.kuis_skor ?? -1) < 80; });
     if (P.fase === 'penguatan') {
       const weak = an.materi.filter(m => m.level < 3 && m.n >= 5).sort((a, b) => a.post / (a.subtes === 'TKP' ? 5 : 1) - b.post / (b.subtes === 'TKP' ? 5 : 1))[0];
-      if (weak) kode = bank.modules.find(x => x.subtes === weak.subtes && x.materi === weak.materi)?.kode || kode;
+      if (weak) kode = bank.modules.find(x => x.subtes === weak.subtes && x.materi === weak.materi && !isLanjut(x.kode))?.kode || kode;
+    }
+    // semua modul dasar tuntas: lanjut ke modul lanjutan materi yang sudah dikuasai paling baik tetapi lanjutannya belum tuntas
+    if (!kode) {
+      const cand = an.materi.filter(m => m.lanKode && (m.kuis ?? -1) >= 80 && (m.kuisL ?? -1) < 80).sort((a, b) => b.level - a.level || (b.post / (b.subtes === 'TKP' ? 5 : 1)) - (a.post / (a.subtes === 'TKP' ? 5 : 1)));
+      if (cand[0]) kode = cand[0].lanKode;
     }
     const mod = bank.modules.find(x => x.kode === kode);
     if (mod) {
       const p = an.mp.get(kode);
       const doneToday = mod.subtes === 'UMUM' ? (p?.read_at && dayKey(p.read_at) === today) : (p?.kuis_at && dayKey(p.kuis_at) === today && p.kuis_skor >= 80);
-      M.push({ id: 'modul', judul: mod.subtes === 'UMUM' ? `Baca modul: ${mod.judul}` : `Modul ${mod.materi} + kuis 5 soal (lulus ≥ 80%)`, ket: mod.ringkas || '', done: !!doneToday, act: 'modul', kode });
+      M.push({ id: 'modul', judul: mod.subtes === 'UMUM' ? `Baca modul: ${mod.judul}` : `${isLanjut(kode) ? 'Modul lanjutan' : 'Modul'} ${mod.materi} + kuis 5 soal (lulus ≥ 80%)`, ket: mod.ringkas || '', done: !!doneToday, act: 'modul', kode });
     }
   }
   const nH = CONFIG.HARIAN.TWK + CONFIG.HARIAN.TIU + CONFIG.HARIAN.TKP;

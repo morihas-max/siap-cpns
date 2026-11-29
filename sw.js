@@ -1,9 +1,9 @@
 // Service worker: aplikasi tetap bisa dibuka & dipakai latihan saat offline.
 // Naikkan VERSION setiap kali file aplikasi diperbarui agar HP mengambil versi baru.
-const VERSION = 'siapcpns-v5';
+const VERSION = 'siapcpns-v6';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/main.js', 'js/config.js', 'js/backend.js', 'js/ui.js', 'js/state.js', 'js/analysis.js', 'js/quiz.js', 'js/views.js', 'js/admin.js', 'js/gen.js',
+  'js/main.js', 'js/config.js', 'js/backend.js', 'js/ui.js', 'js/state.js', 'js/analysis.js', 'js/quiz.js', 'js/views.js', 'js/admin.js', 'js/gen.js', 'js/gen_analitis.js', 'js/gen_induktif.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

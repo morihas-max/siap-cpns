@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { S, isAdmin, reloadBank, reloadHistory, modulesFor, reanalyze } from './state.js';
 import { esc, md, toast, modal, topbar, fmtDate, fmtDur, relTime, dayKey, pct, barChart, lineChart, ICON, confirmBox } from './ui.js';
 import { SUBTES, SUBTES_NAMA, analyze, spreadPick, pickForMateri, twinQuestions, mastery, LEVELS, TARGET, CURRICULUM,
-  programInfo, dailyMissions, coachMessage, weeklyReport, FASE } from './analysis.js';
+  programInfo, dailyMissions, coachMessage, weeklyReport, FASE, isLanjut, baseKode, lanjutTerbuka } from './analysis.js';
 import { startSession, activeSession, discardSession, resultFromHistory, renderResult } from './quiz.js';
 import { isDemo, validPin, getPending } from './backend.js';
 import { GEN_BY_MATERI, makeGen } from './gen.js';
@@ -195,9 +195,11 @@ export function startKuis(kode) {
   const m = S.bank.modules.find(x => x.kode === kode); if (!m) return;
   const prev = (S.history.modprog || []).find(x => x.kode === kode);
   if (!prev?.read_at) markRead(kode);
-  const qs = pickForMateri(S.bank, S.an, m.subtes, m.materi, 5, { genShare: 0.6 });
+  if (!lanjutTerbuka(S.an, kode)) { toast('Tuntaskan kuis modul dasarnya dulu'); return; }
+  const lan = isLanjut(kode);
+  const qs = pickForMateri(S.bank, S.an, m.subtes, m.materi, 5, { genShare: 0.6, level: lan ? 3 : null });
   if (qs.length < 3) { toast('Soal untuk materi ini belum cukup'); return; }
-  startSession({ mode: 'kuis', judul: `Kuis ${m.materi}`, subtes: m.subtes, materi: m.materi, questions: qs, instant: false, modul: kode });
+  startSession({ mode: 'kuis', judul: `Kuis ${lan ? 'lanjutan ' : ''}${m.materi}`, subtes: m.subtes, materi: m.materi, questions: qs, instant: false, modul: kode });
 }
 
 async function markRead(kode) {
@@ -306,6 +308,7 @@ function chooseDrill(subtes, materi) {
 let belSub = 'UMUM';
 function modStatus(m) {
   const p = S.an.mp.get(m.kode);
+  if (!lanjutTerbuka(S.an, m.kode)) return '<span class="chip gray">🔒 Terkunci</span>';
   if (m.subtes === 'UMUM') return p?.read_at ? '<span class="chip ok">Dibaca ✓</span>' : '<span class="chip gray">Belum</span>';
   if ((p?.kuis_skor ?? -1) >= 80) return `<span class="chip ok">Tuntas ${p.kuis_skor}%</span>`;
   if (p?.kuis_skor != null) return `<span class="chip warn">Kuis ${p.kuis_skor}%</span>`;
@@ -314,7 +317,8 @@ function modStatus(m) {
 }
 export function renderBelajar(root) {
   const subs = ['UMUM', ...SUBTES];
-  const mods = S.bank.modules.filter(m => m.subtes === belSub).sort((a, b) => a.urutan - b.urutan);
+  const all = S.bank.modules.filter(m => m.subtes === belSub).sort((a, b) => a.urutan - b.urutan);
+  const mods = all.filter(m => !isLanjut(m.kode)); const lans = all.filter(m => isLanjut(m.kode));
   const P = programInfo(S.me, S.an);
   const next = CURRICULUM.find(k => { const p = S.an.mp.get(k); return k.startsWith('UMUM') ? !p?.read_at : (p?.kuis_skor ?? -1) < 80; });
   const nextMod = S.bank.modules.find(m => m.kode === next);
@@ -324,7 +328,11 @@ export function renderBelajar(root) {
     <p class="small muted" style="margin:0 4px 10px">Modul dianggap <b>tuntas</b> bila kuis 5 soalnya mencapai 80%. Membaca saja tidak menaikkan estimasi nilai.</p>
     <div class="seg" id="seg">${subs.map(s => `<button data-s="${s}" class="${s === belSub ? 'on' : ''}">${s === 'UMUM' ? 'Strategi' : s}</button>`).join('')}</div>
     <div style="margin-top:12px">${mods.map(m => `<a class="item" href="#/modul/${encodeURIComponent(m.kode)}"><div class="ico ${m.subtes}">${m.urutan}</div>
-        <div class="grow"><div class="t">${esc(m.judul)}</div><div class="d">${esc(m.ringkas || '')}</div></div>${modStatus(m)}</a>`).join('') || '<div class="empty">Belum ada modul</div>'}</div>`;
+        <div class="grow"><div class="t">${esc(m.judul)}</div><div class="d">${esc(m.ringkas || '')}</div></div>${modStatus(m)}</a>`).join('') || '<div class="empty">Belum ada modul</div>'}</div>
+    ${lans.length ? `<div class="section-title">Modul lanjutan</div>
+      <p class="small muted" style="margin:0 4px 10px">Pola soal sulit, jebakan, dan materi pelebaran. Terbuka setelah kuis modul dasarnya ≥ 80%. Kuis lanjutan memakai soal tingkat 3 dan menjadi syarat level Mahir.</p>
+      ${lans.map(m => `<a class="item" href="#/modul/${encodeURIComponent(m.kode)}" style="${lanjutTerbuka(S.an, m.kode) ? '' : 'opacity:.6'}"><div class="ico ${m.subtes}">L</div>
+        <div class="grow"><div class="t">${esc(m.judul)}</div><div class="d">${esc(m.ringkas || '')}</div></div>${modStatus(m)}</a>`).join('')}` : ''}`;
   root.querySelectorAll('#seg button').forEach(b => b.onclick = () => { belSub = b.dataset.s; renderBelajar(root); });
 }
 
@@ -332,7 +340,16 @@ export function renderModul(root, kode) {
   const m = S.bank.modules.find(x => x.kode === kode);
   if (!m) { root.innerHTML = topbar('Modul tidak ditemukan', '', '#/belajar'); return; }
   belSub = m.subtes;
-  const sib = S.bank.modules.filter(x => x.subtes === m.subtes).sort((a, b) => a.urutan - b.urutan);
+  const lan = isLanjut(kode);
+  const sib = S.bank.modules.filter(x => x.subtes === m.subtes && isLanjut(x.kode) === lan).sort((a, b) => a.urutan - b.urutan);
+  if (!lanjutTerbuka(S.an, kode)) {
+    const b = S.bank.modules.find(x => x.kode === baseKode(kode));
+    root.innerHTML = `${topbar(m.judul, `${m.subtes} · ${esc(m.materi)}`, '#/belajar', modStatus(m))}
+      <div class="card"><b>Modul ini masih terkunci</b><p class="small muted">${esc(m.ringkas || '')}</p>
+      <p class="small">Tuntaskan dulu kuis modul dasar <b>${esc(b?.judul || m.materi)}</b> dengan nilai minimal 80%. Materi lanjutan dibangun di atas konsep dasar, jadi membacanya lebih dulu justru kurang efektif.</p>
+      ${b ? `<a class="btn block" href="#/modul/${encodeURIComponent(b.kode)}">Buka modul dasar</a>` : ''}</div>`;
+    window.scrollTo(0, 0); return;
+  }
   const i = sib.indexOf(m);
   const p = S.an.mp.get(kode);
   const st = S.an.materi.find(x => x.subtes === m.subtes && x.materi === m.materi);
@@ -340,9 +357,10 @@ export function renderModul(root, kode) {
     <div class="card md">${md(m.konten)}</div>
     ${m.subtes === 'UMUM'
       ? `<button class="btn block" data-act="read" ${p?.read_at ? 'disabled' : ''}>${p?.read_at ? 'Sudah dibaca ✓' : 'Tandai selesai dibaca'}</button>`
-      : `<div class="card"><b>Kuis pemahaman</b><p class="small muted" style="margin:4px 0 10px">5 soal. Lulus ≥ 80% = modul tuntas. ${p?.kuis_skor != null ? `Nilai terbaikmu ${p.kuis_skor}%.` : ''} Soal berbeda setiap kali kuis diulang.</p>
+      : `<div class="card"><b>${lan ? 'Kuis lanjutan (soal tingkat 3)' : 'Kuis pemahaman'}</b><p class="small muted" style="margin:4px 0 10px">5 soal. Lulus ≥ 80% = modul tuntas${lan ? ' dan syarat level Mahir terpenuhi' : ''}. ${p?.kuis_skor != null ? `Nilai terbaikmu ${p.kuis_skor}%.` : ''} Soal berbeda setiap kali kuis diulang.</p>
         <button class="btn block" data-act="kuis">${(p?.kuis_skor ?? -1) >= 80 ? 'Ulangi kuis' : 'Mulai kuis'}</button>
-        <button class="btn line block" data-act="drill" style="margin-top:8px">Latihan 10 soal${st ? ` (tingkat ${st.adaptLevel})` : ''}</button></div>`}
+        <button class="btn line block" data-act="drill" style="margin-top:8px">Latihan 10 soal${lan ? ' (tingkat 3)' : st ? ` (tingkat ${st.adaptLevel})` : ''}</button>
+        ${!lan && st?.lanKode && (p?.kuis_skor ?? -1) >= 80 ? `<a class="btn ghost block" style="margin-top:8px" href="#/modul/${encodeURIComponent(st.lanKode)}">Lanjut ke modul lanjutan ›</a>` : ''}</div>`}
     <div class="grid2" style="margin-top:10px">
       ${i > 0 ? `<a class="btn line sm" href="#/modul/${encodeURIComponent(sib[i - 1].kode)}">‹ ${esc(sib[i - 1].materi)}</a>` : '<span></span>'}
       ${i < sib.length - 1 ? `<a class="btn line sm" href="#/modul/${encodeURIComponent(sib[i + 1].kode)}">${esc(sib[i + 1].materi)} ›</a>` : '<span></span>'}
@@ -350,7 +368,7 @@ export function renderModul(root, kode) {
   const rd = root.querySelector('[data-act=read]');
   if (rd) rd.onclick = async () => { await markRead(kode); toast('Ditandai sudah dibaca'); renderModul(root, kode); };
   const kz = root.querySelector('[data-act=kuis]'); if (kz) kz.onclick = () => startKuis(kode);
-  const d = root.querySelector('[data-act=drill]'); if (d) d.onclick = () => drill(m.subtes, m.materi, 10, true);
+  const d = root.querySelector('[data-act=drill]'); if (d) d.onclick = () => drill(m.subtes, m.materi, 10, true, lan ? 3 : null);
   window.scrollTo(0, 0);
 }
 
@@ -391,7 +409,7 @@ export function renderProgres(root, { target = S.me, history = S.history, backHr
     </div>
 
     <div class="section-title">Peta penguasaan</div>
-    <div class="card small muted" style="margin-bottom:10px">Level: Belum mulai → Dipelajari → Berlatih (≥ 10 soal) → Menguasai (≥ 20 soal dan di atas target ${Math.round(TARGET.TWK * 100)}% / TKP ${TARGET.TKP}) → Mahir (≥ 40 soal, unggul di soal sulit, dan cepat).</div>
+    <div class="card small muted" style="margin-bottom:10px">Level: Belum mulai → Dipelajari → Berlatih (≥ 10 soal) → Menguasai (≥ 20 soal dan di atas target ${Math.round(TARGET.TWK * 100)}% / TKP ${TARGET.TKP}) → Mahir (≥ 40 soal, unggul di soal sulit, cepat, dan kuis modul lanjutan ≥ 80%).</div>
     ${SUBTES.map(s => `<div class="section-title" style="margin-top:12px">${s}</div><div class="card">${an.materi.filter(m => m.subtes === s).sort((a, b) => b.level - a.level || pctOf(b) - pctOf(a)).map(m => `
       <div class="pg-row"><div class="grow"><div class="row between"><span class="small" style="font-weight:650">${esc(m.materi)}</span>${lvlChip(m.level)}</div>
         <div class="bar ${barCls(pctOf(m))}" style="margin:6px 0 3px"><i style="width:${pctOf(m)}%"></i></div>
