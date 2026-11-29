@@ -1,4 +1,5 @@
 // Utilitas tampilan: escape, markdown mini, toast, modal, format.
+import { CONFIG } from './config.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -7,8 +8,26 @@ export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Alamat gambar soal. "img:NAMA.svg" -> Supabase Storage (bucket "soal"), cadangan: data/img/ di GitHub Pages
+export function imgUrl(src) {
+  const name = String(src || '').replace(/^img:/, '').trim();
+  if (/^(https?:|data:)/.test(name)) return name;
+  if (!CONFIG.SUPABASE_URL) return 'data/img/' + name;
+  return `${CONFIG.SUPABASE_URL.replace(/\/$/, '')}/storage/v1/object/public/soal/${encodeURIComponent(name)}`;
+}
+function imgTag(src, cls, alt = '') {
+  const name = String(src || '').replace(/^img:/, '').trim();
+  const fb = /^(https?:|data:)/.test(name) ? '' : ` onerror="this.onerror=null;this.src='data/img/${esc(name)}'"`;
+  return `<img class="${cls}" src="${esc(imgUrl(name))}" alt="${esc(alt)}" loading="lazy"${fb}>`;
+}
+export function isImgOpt(t) { return /^img:/.test(String(t || '').trim()); }
+// Isi tombol opsi: gambar bila diawali "img:", selain itu teks biasa
+export function optInner(t) { return isImgOpt(t) ? imgTag(t, 'optimg') : `<span>${esc(t)}</span>`; }
+export function allImgOpts(q) { return 'abcde'.split('').every(k => isImgOpt(q['opsi_' + k])); }
+
 function inline(s) {
   return esc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => imgTag(src, 'qimg', alt))
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/`(.+?)`/g, '<code>$1</code>');

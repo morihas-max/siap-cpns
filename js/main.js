@@ -1,7 +1,7 @@
 // Titik masuk aplikasi: inisialisasi, router, tab bar
 import { S, isAdmin, reloadBank, reloadHistory, reanalyze } from './state.js';
 import { createBackend, flushPending, isDemo } from './backend.js';
-import { ICON, esc, toast } from './ui.js';
+import { ICON, esc, toast, modal } from './ui.js';
 import { renderLogin, renderHome, renderLatihan, renderBelajar, renderModul, renderProgres, renderProfil } from './views.js';
 import { renderSession, renderResult, activeSession } from './quiz.js';
 import { renderAdmin, renderAdminUser } from './admin.js';
@@ -80,6 +80,13 @@ async function boot() {
     return;
   }
   window.addEventListener('hashchange', route);
+  // ketuk gambar soal untuk memperbesar
+  document.addEventListener('click', e => {
+    const img = e.target.closest && e.target.closest('img.qimg');
+    if (!img) return;
+    modal(`<img class="zoom" src="${esc(img.currentSrc || img.src)}" alt=""><button class="btn line block" style="margin-top:12px" data-x="c">Tutup</button>`,
+      (el, close) => { el.querySelector('[data-x=c]').onclick = close; });
+  });
   window.addEventListener('online', async () => {
     const n = await flushPending(S.backend).catch(() => 0);
     if (n) { toast(`${n} sesi tersinkron`); reloadHistory().catch(() => {}); }

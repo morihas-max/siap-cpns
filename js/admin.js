@@ -124,6 +124,9 @@ async function renderSoal(box) {
     <div class="grid2" style="margin-top:12px">
       <button class="btn" id="imp">Impor CSV</button><button class="btn ghost" id="exp">Ekspor CSV</button>
     </div>
+    <button class="btn ghost block" id="upl" style="margin-top:8px">Unggah gambar soal (.svg/.png)</button>
+    <input type="file" id="uplf" accept=".svg,.png,.jpg,.jpeg,.webp,image/*" multiple hidden>
+    <div id="uplinfo" class="small muted" style="margin-top:6px"></div>
     <button class="btn line block" id="new" style="margin-top:8px">+ Tambah satu soal</button>
     <div class="section-title">Cari & edit</div>
     <input id="q" class="input" placeholder="Cari kata di soal / kode / materi">
@@ -141,6 +144,17 @@ async function renderSoal(box) {
     res.querySelectorAll('[data-id]').forEach(b => b.onclick = () => editQuestion(all.find(q => String(q.id) === b.dataset.id), () => renderSoal(box)));
   };
   box.querySelector('#new').onclick = () => editQuestion(null, () => renderSoal(box));
+  const uf = box.querySelector('#uplf'); const ui = box.querySelector('#uplinfo');
+  box.querySelector('#upl').onclick = () => uf.click();
+  uf.onchange = async () => {
+    const files = [...uf.files]; if (!files.length) return;
+    ui.textContent = `Mengunggah 0/${files.length}…`;
+    try {
+      const r = await S.backend.uploadImages(files, (d, t) => { ui.textContent = `Mengunggah ${d}/${t}…`; });
+      ui.innerHTML = `<b>${r.n} gambar terunggah.</b>${r.failed.length ? `<br><span style="color:var(--bad)">${r.failed.length} gagal:</span><br>${r.failed.slice(0, 5).map(esc).join('<br>')}` : ''}`;
+    } catch (e) { ui.textContent = e.message; }
+    uf.value = '';
+  };
   box.querySelector('#exp').onclick = () => download(`bank_soal_${new Date().toISOString().slice(0, 10)}.csv`, toCSV(all));
   box.querySelector('#imp').onclick = () => importCSV(() => renderSoal(box));
 }

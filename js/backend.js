@@ -168,6 +168,17 @@ class SupabaseBackend {
     if (error) throw new Error(friendlyError(error));
   }
 
+  async uploadImages(files, onProgress) {
+    let n = 0; const failed = [];
+    for (const f of files) {
+      const type = f.type || (/\.svg$/i.test(f.name) ? 'image/svg+xml' : 'application/octet-stream');
+      const { error } = await this.sb.storage.from('soal').upload(f.name, f, { upsert: true, contentType: type, cacheControl: '31536000' });
+      if (error) failed.push(`${f.name}: ${friendlyError(error)}`); else n++;
+      onProgress && onProgress(n + failed.length, files.length);
+    }
+    return { n, failed };
+  }
+
   async importQuestions(rows) {
     let n = 0;
     for (let i = 0; i < rows.length; i += 200) {
@@ -309,6 +320,7 @@ class DemoBackend {
     this._save(db);
   }
   async allQuestions() { return this._questions(); }
+  async uploadImages() { throw new Error('Mode demo: gambar dibaca dari folder data/img, unggah hanya tersedia setelah terhubung ke Supabase'); }
   async saveQuestion(q) {
     this._requireAdmin(); const db = this._db(); const s = await this._seed();
     if (q.id && s.questions.some(x => x.id === q.id)) db.editedQuestions[q.id] = q;

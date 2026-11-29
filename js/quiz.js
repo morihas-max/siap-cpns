@@ -1,7 +1,7 @@
 // Mesin sesi latihan / try out + halaman hasil & pembahasan
 import { CONFIG } from './config.js';
 import { S, reanalyze, modulesFor } from './state.js';
-import { esc, md, fmtDur, toast, confirmBox, modal, topbar } from './ui.js';
+import { esc, md, fmtDur, toast, confirmBox, modal, topbar, optInner, allImgOpts } from './ui.js';
 import { scoreAnswer, bestOption, SUBTES } from './analysis.js';
 import { queuePending } from './backend.js';
 
@@ -60,7 +60,7 @@ export function renderSession(root) {
       </div>
       <div class="card">
         <div class="qtext md">${md(q.soal)}</div>
-        <div class="opts">${'ABCDE'.split('').map(k => {
+        <div class="opts ${allImgOpts(q) ? 'imgs' : ''}">${'ABCDE'.split('').map(k => {
           let cls = a.j === k ? 'sel' : '';
           let sc = '';
           if (locked) {
@@ -68,7 +68,7 @@ export function renderSession(root) {
             if (q.subtes === 'TKP') { sc = `<span class="sc">${q['skor_' + k.toLowerCase()]}</span>`; if (k === best) cls = 'right'; else if (a.j === k) cls = 'wrong'; }
             else if (k === q.kunci) cls = 'right'; else if (a.j === k) cls = 'wrong';
           }
-          return `<button class="opt ${cls}" data-opt="${k}" ${locked ? 'disabled' : ''}><span class="k">${k}</span><span>${esc(q['opsi_' + k.toLowerCase()])}</span>${sc}</button>`;
+          return `<button class="opt ${cls}" data-opt="${k}" ${locked ? 'disabled' : ''}><span class="k">${k}</span>${optInner(q['opsi_' + k.toLowerCase()])}${sc}</button>`;
         }).join('')}</div>
         ${locked ? feedback(q, a.j) : ''}
       </div>
@@ -299,11 +299,11 @@ export function reviewCard(q, it, no) {
   return `<div class="review">
     <div class="meta"><b>#${no}</b><span class="chip ${q.subtes}">${q.subtes}</span>${status}${it.ragu ? '<span class="chip warn">Ragu</span>' : ''}<span class="tiny muted">${esc(q.materi)} · ${it.waktu || 0} dtk</span></div>
     <div class="qtext md small">${md(q.soal)}</div>
-    <div class="opts">${'ABCDE'.split('').map(k => {
+    <div class="opts ${allImgOpts(q) ? 'imgs' : ''}">${'ABCDE'.split('').map(k => {
       let cls = '';
       if (k === best) cls = 'right'; else if (it.jawaban === k) cls = 'wrong';
       const sc = q.subtes === 'TKP' ? `<span class="sc">${q['skor_' + k.toLowerCase()]}</span>` : '';
-      return `<div class="opt ${cls}" style="cursor:default;padding:9px"><span class="k">${k}</span><span class="small">${esc(q['opsi_' + k.toLowerCase()])}</span>${sc}</div>`;
+      return `<div class="opt ${cls}" style="cursor:default;padding:9px"><span class="k">${k}</span>${optInner(q['opsi_' + k.toLowerCase()])}${sc}</div>`;
     }).join('')}</div>
     <div class="explain"><div class="small" style="font-weight:700;margin-bottom:4px">Pembahasan</div><div class="md">${md(q.pembahasan || 'Belum ada pembahasan.')}</div>
     ${mod ? `<div style="margin-top:6px"><a class="small" href="#/modul/${encodeURIComponent(mod.kode)}">Pelajari modul: ${esc(mod.judul)} ›</a></div>` : ''}</div>
