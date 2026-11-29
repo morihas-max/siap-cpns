@@ -4,6 +4,7 @@ import { S, reanalyze, modulesFor } from './state.js';
 import { esc, md, fmtDur, toast, confirmBox, modal, topbar, optInner, allImgOpts } from './ui.js';
 import { scoreAnswer, bestOption, SUBTES } from './analysis.js';
 import { queuePending } from './backend.js';
+import { genFromId, genId, makeGen } from './gen.js';
 
 const SESSION_KEY = 'cpns_session_v1';
 const RESULT_KEY = 'cpns_last_result_v1';
@@ -16,22 +17,41 @@ function saveSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); 
 export function discardSession() { localStorage.removeItem(SESSION_KEY); stopTick(); }
 function stopTick() { if (tick) { clearInterval(tick); tick = null; } }
 
-const MODE_LABEL = { harian: 'Latihan Harian', latihan: 'Latihan Materi', tryout: 'Try Out SKD', mini: 'Mini Try Out', ulang: 'Ulang Soal Salah' };
+const ABC = ['A', 'B', 'C', 'D', 'E'];
+// Urutan opsi tampilan -> huruf asli. Soal yang pernah dikerjakan (terutama yang salah) diacak
+// supaya pengguna tidak menghafal huruf jawabannya.
+function makePerm(q, mode) {
+  const last = S.an?.lastByQ?.get(q.id);
+  if (mode !== 'ulang' && !last) return null;
+  for (let t = 0; t < 10; t++) {
+    const p = ABC.slice().sort(() => Math.random() - 0.5);
+    if (p.join('') !== 'ABCDE' && (!last?.jawaban || p.indexOf(last.jawaban) !== ABC.indexOf(last.jawaban))) return p;
+  }
+  return ['B', 'C', 'D', 'E', 'A'];
+}
+const dispOf = (perm, orig) => perm ? ABC[perm.indexOf(orig)] : orig;
+const LETTER_REF = /\b[Oo]psi [A-E]\b|\bpilihan [A-E]\b/;
 
-export function startSession({ mode, judul, subtes = null, materi = null, questions, limitSec = null, instant = false }) {
+const MODE_LABEL = { harian: 'Latihan Adaptif', latihan: 'Latihan Materi', tryout: 'Try Out SKD', mini: 'Mini Try Out', ulang: 'Ulang Soal Salah', kuis: 'Kuis Modul', diagnostik: 'Tes Diagnostik' };
+
+export function startSession({ mode, judul, subtes = null, materi = null, questions, limitSec = null, instant = false, modul = null }) {
   if (!questions.length) { toast('Belum ada soal untuk pilihan ini'); return; }
   const order = { TWK: 0, TIU: 1, TKP: 2 };
-  const qs = (mode === 'tryout' || mode === 'mini') ? questions.slice().sort((a, b) => order[a.subtes] - order[b.subtes]) : questions;
+  const qs = (mode === 'tryout' || mode === 'mini' || mode === 'diagnostik') ? questions.slice().sort((a, b) => order[a.subtes] - order[b.subtes]) : questions;
   const s = {
     id: Date.now().toString(36), mode, judul: judul || MODE_LABEL[mode], subtes, materi,
     qids: qs.map(q => q.id), ans: {}, idx: 0, startedAt: new Date().toISOString(),
-    elapsed: 0, limitSec, instant,
+    perm: Object.fromEntries(qs.map(q => [q.id, makePerm(q, mode)]).filter(([, p]) => p)),
+    elapsed: 0, limitSec, instant, modul,
   };
   saveSession(s);
   location.hash = '#/sesi';
 }
 
-function qById(id) { return S.an?.qmap.get(id) || S.bank.questions.find(q => q.id === id); }
+function qById(id) {
+  if (typeof id === 'string' && id.startsWith('g-')) return genFromId(id);
+  return S.an?.qmap.get(id) || S.bank.questions.find(q => q.id === id);
+}
 
 export function renderSession(root) {
   const s = activeSession();
@@ -44,6 +64,7 @@ export function renderSession(root) {
     const q = qById(s.qids[s.idx]);
     const a = s.ans[q.id] || {};
     const locked = s.instant && a.j;
+    const perm = (s.perm || {})[q.id] || null;
     const remaining = s.limitSec ? s.limitSec - s.elapsed : null;
     const answered = Object.values(s.ans).filter(x => x.j).length;
     root.innerHTML = `
@@ -60,7 +81,8 @@ export function renderSession(root) {
       </div>
       <div class="card">
         <div class="qtext md">${md(q.soal)}</div>
-        <div class="opts ${allImgOpts(q) ? 'imgs' : ''}">${'ABCDE'.split('').map(k => {
+        ${perm ? '<div class="tiny muted" style="margin-top:4px">Soal ini pernah kamu kerjakan — urutan pilihan diacak.</div>' : ''}
+        <div class="opts ${allImgOpts(q) ? 'imgs' : ''}">${(perm || ABC).map((k, pos) => {
           let cls = a.j === k ? 'sel' : '';
           let sc = '';
           if (locked) {
@@ -68,9 +90,9 @@ export function renderSession(root) {
             if (q.subtes === 'TKP') { sc = `<span class="sc">${q['skor_' + k.toLowerCase()]}</span>`; if (k === best) cls = 'right'; else if (a.j === k) cls = 'wrong'; }
             else if (k === q.kunci) cls = 'right'; else if (a.j === k) cls = 'wrong';
           }
-          return `<button class="opt ${cls}" data-opt="${k}" ${locked ? 'disabled' : ''}><span class="k">${k}</span>${optInner(q['opsi_' + k.toLowerCase()])}${sc}</button>`;
+          return `<button class="opt ${cls}" data-opt="${k}" ${locked ? 'disabled' : ''}><span class="k">${ABC[pos]}</span>${optInner(q['opsi_' + k.toLowerCase()])}${sc}</button>`;
         }).join('')}</div>
-        ${locked ? feedback(q, a.j) : ''}
+        ${locked ? feedback(q, a.j, perm) : ''}
       </div>
       <div class="qnav">
         <button class="btn line" data-act="prev" ${s.idx === 0 ? 'disabled' : ''}>‹ Kembali</button>
@@ -119,12 +141,15 @@ export function renderSession(root) {
   }, 1000);
 }
 
-function feedback(q, j) {
+function feedback(q, j, perm = null) {
   const r = scoreAnswer(q, j);
   const head = q.subtes === 'TKP'
-    ? `Skor pilihanmu: <b>${r.skor}</b> dari 5${r.skor === 5 ? ' — pilihan terbaik.' : `. Pilihan terbaik: <b>${bestOption(q)}</b>.`}`
-    : r.benar ? '<b>Benar.</b>' : `<b>Kurang tepat.</b> Kunci: <b>${q.kunci}</b>.`;
-  return `<div class="explain ${r.benar ? 'ok' : 'bad'}"><div>${head}</div>${q.pembahasan ? `<div class="md" style="margin-top:6px">${md(q.pembahasan)}</div>` : ''}</div>`;
+    ? `Skor pilihanmu: <b>${r.skor}</b> dari 5${r.skor === 5 ? ' — pilihan terbaik.' : `. Pilihan terbaik: <b>${dispOf(perm, bestOption(q))}</b>.`}`
+    : r.benar ? '<b>Benar.</b>' : `<b>Kurang tepat.</b> Kunci: <b>${dispOf(perm, q.kunci)}</b>.`;
+  return `<div class="explain ${r.benar ? 'ok' : 'bad'}"><div>${head}</div>${q.pembahasan ? `<div class="md" style="margin-top:6px">${md(q.pembahasan)}</div>` : ''}${letterNote(q, perm)}</div>`;
+}
+function letterNote(q, perm) {
+  return perm && LETTER_REF.test(q.pembahasan || '') ? '<div class="tiny muted" style="margin-top:6px">Catatan: huruf pilihan di pembahasan mengacu ke urutan asli sebelum diacak.</div>' : '';
 }
 
 function showGrid(s, go) {
@@ -171,8 +196,9 @@ async function finish(s, timeout) {
     skor_twk: per.TWK, skor_tiu: per.TIU, skor_tkp: per.TKP, total, lulus,
     durasi_detik: s.elapsed, started_at: s.startedAt, finished_at: new Date().toISOString(),
   };
-  const answers = items.map(i => ({ question_id: i.q.id, jawaban: i.jawaban, benar: i.benar, skor: i.skor, waktu_detik: i.waktu, ragu: i.ragu }));
-  const result = { attempt, items: items.map(i => ({ qid: i.q.id, jawaban: i.jawaban, ragu: i.ragu, waktu: i.waktu, skor: i.skor, benar: i.benar })), has: SUBTES.filter(has), timeout };
+  const answers = items.map(i => ({ question_id: i.q.gen ? null : i.q.id, jawaban: i.jawaban, benar: i.benar, skor: i.skor, waktu_detik: i.waktu, ragu: i.ragu,
+    subtes: i.q.subtes, materi: i.q.materi, tingkat: i.q.tingkat || 2, gen: i.q.gen || null }));
+  const result = { attempt, items: items.map(i => ({ qid: i.q.id, jawaban: i.jawaban, ragu: i.ragu, waktu: i.waktu, skor: i.skor, benar: i.benar, perm: (s.perm || {})[i.q.id] || null })), has: SUBTES.filter(has), timeout };
 
   let saved = true;
   try { await S.backend.submitAttempt(attempt, answers); }
@@ -180,6 +206,15 @@ async function finish(s, timeout) {
   // perbarui riwayat lokal agar analisis langsung berubah
   S.history.attempts.push({ ...attempt, id: 'local-' + s.id, user_id: S.me.id });
   answers.forEach(a => S.history.answers.push({ ...a, attempt_id: 'local-' + s.id, created_at: attempt.finished_at }));
+  // kuis modul: simpan nilai terbaik
+  if (s.mode === 'kuis' && s.modul) {
+    const pctv = Math.round(100 * items.reduce((t, i) => t + i.skor, 0) / (items.length * 5));
+    result.kuis = { kode: s.modul, pct: pctv };
+    const prev = (S.history.modprog || []).find(m => m.kode === s.modul) || { kode: s.modul };
+    const rec = { ...prev, read_at: prev.read_at || new Date().toISOString(), kuis_skor: Math.max(prev.kuis_skor ?? 0, pctv), kuis_at: new Date().toISOString() };
+    S.history.modprog = (S.history.modprog || []).filter(m => m.kode !== s.modul).concat([rec]);
+    try { await S.backend.saveModuleProgress(S.me.id, rec); } catch (e) { console.warn(e); }
+  }
   reanalyze();
   result.saved = saved;
   S.lastResult = result;
@@ -195,7 +230,7 @@ export function resultFromHistory(attemptId) {
   const attempt = S.history.attempts.find(a => a.id === attemptId);
   if (!attempt) return null;
   const items = S.history.answers.filter(a => a.attempt_id === attemptId)
-    .map(a => ({ qid: a.question_id, jawaban: a.jawaban, ragu: a.ragu, waktu: a.waktu_detik, skor: a.skor, benar: a.benar }))
+    .map(a => ({ qid: a.question_id ?? (a.gen ? genId(a.gen) : null), jawaban: a.jawaban, ragu: a.ragu, waktu: a.waktu_detik, skor: a.skor, benar: a.benar }))
     .filter(i => qById(i.qid));
   const has = SUBTES.filter(sb => items.some(i => qById(i.qid).subtes === sb));
   return { attempt, items, has, saved: true };
@@ -206,7 +241,7 @@ export function renderResult(root, result, backHref = '#/') {
   if (!result) { location.hash = '#/'; return; }
   const { attempt: at, items } = result;
   const isTO = at.mode === 'tryout';
-  const isMini = at.mode === 'mini';
+  const isMini = at.mode === 'mini' || at.mode === 'diagnostik';
   const maxBy = { TWK: 0, TIU: 0, TKP: 0 };
   items.forEach(i => { maxBy[qById(i.qid).subtes] += 5; });
   const wrong = items.filter(i => !i.benar);
@@ -249,8 +284,19 @@ export function renderResult(root, result, backHref = '#/') {
     <div class="grid2">${weakMod ? `<a class="btn ghost sm" href="#/modul/${encodeURIComponent(weakMod.kode)}">Baca modul</a>` : ''}
     <button class="btn sm" data-act="drill" data-sub="${weak.subtes}" data-mat="${esc(weak.materi)}">Latihan 10 soal</button></div></div>` : '';
 
+  let special = '';
+  if (result.kuis) {
+    const ok = result.kuis.pct >= 80;
+    special = `<div class="card" style="border:2px solid ${ok ? 'var(--ok)' : 'var(--accent)'}"><h2>${ok ? 'Modul tuntas ✓' : 'Belum tuntas'}</h2>
+      <p class="small" style="margin:0">Nilai kuis ${result.kuis.pct}% (syarat tuntas 80%). ${ok ? 'Materi ini masuk peta penguasaanmu. Lanjutkan ke misi berikutnya.' : 'Baca ulang bagian yang salah di pembahasan, lalu ulangi kuis. Soalnya akan berbeda.'}</p>
+      ${ok ? '' : `<button class="btn block" style="margin-top:10px" data-act="rekuis">Ulangi kuis</button>`}</div>`;
+  }
+  if (at.mode === 'diagnostik') {
+    special = `<div class="card" style="border:2px solid var(--primary-2)"><h2>Titik awalmu sudah terpetakan</h2>
+      <p class="small" style="margin:0">Hasil ini bukan vonis, hanya titik berangkat. Mulai besok, misi harian di Beranda disusun dari hasil ini: modul berurutan, latihan adaptif, dan pengulangan soal yang salah. Pantau kenaikannya di menu Progres.</p></div>`;
+  }
   root.innerHTML = `${topbar('Hasil & Pembahasan', result.saved === false ? 'Belum tersinkron — akan dikirim saat online' : '', backHref)}
-    ${summary}${advice}
+    ${summary}${special}${advice}
     <div class="grid2" style="margin-bottom:6px">
       ${wrong.length ? `<button class="btn accent" data-act="retry">Ulangi ${wrong.length} soal salah</button>` : '<span></span>'}
       <a class="btn line" href="#/">Ke Beranda</a>
@@ -268,12 +314,15 @@ export function renderResult(root, result, backHref = '#/') {
     root.querySelectorAll('#filt button').forEach(x => x.classList.toggle('on', x === b)); paintRev(b.dataset.f);
   });
   const rt = root.querySelector('[data-act=retry]');
-  if (rt) rt.onclick = () => startSession({ mode: 'ulang', judul: 'Ulang soal salah', questions: wrong.map(i => qById(i.qid)), instant: true });
+  // soal generator yang salah diganti "soal kembar" (pola sama, angka/gambar baru)
+  if (rt) rt.onclick = () => startSession({ mode: 'ulang', judul: 'Ulang soal salah', instant: true,
+    questions: wrong.map(i => { const q = qById(i.qid); return q.gen ? (makeGen(q.materi, q.gen.l) || q) : q; }) });
+  const rk = root.querySelector('[data-act=rekuis]');
+  if (rk) rk.onclick = () => import('./views.js').then(v => v.startKuis(result.kuis.kode));
   const dr = root.querySelector('[data-act=drill]');
   if (dr) dr.onclick = () => {
-    import('./analysis.js').then(({ pickQuestions }) => {
-      const pool = S.bank.questions.filter(q => q.subtes === dr.dataset.sub && q.materi === dr.dataset.mat);
-      startSession({ mode: 'latihan', judul: `Latihan ${dr.dataset.mat}`, subtes: dr.dataset.sub, materi: dr.dataset.mat, questions: pickQuestions(pool, 10, S.an), instant: true });
+    import('./analysis.js').then(({ pickForMateri }) => {
+      startSession({ mode: 'latihan', judul: `Latihan ${dr.dataset.mat}`, subtes: dr.dataset.sub, materi: dr.dataset.mat, questions: pickForMateri(S.bank, S.an, dr.dataset.sub, dr.dataset.mat, 10), instant: true });
     });
   };
 }
@@ -299,13 +348,14 @@ export function reviewCard(q, it, no) {
   return `<div class="review">
     <div class="meta"><b>#${no}</b><span class="chip ${q.subtes}">${q.subtes}</span>${status}${it.ragu ? '<span class="chip warn">Ragu</span>' : ''}<span class="tiny muted">${esc(q.materi)} · ${it.waktu || 0} dtk</span></div>
     <div class="qtext md small">${md(q.soal)}</div>
-    <div class="opts ${allImgOpts(q) ? 'imgs' : ''}">${'ABCDE'.split('').map(k => {
+    <div class="opts ${allImgOpts(q) ? 'imgs' : ''}">${(it.perm || ABC).map((k, pos) => {
       let cls = '';
       if (k === best) cls = 'right'; else if (it.jawaban === k) cls = 'wrong';
       const sc = q.subtes === 'TKP' ? `<span class="sc">${q['skor_' + k.toLowerCase()]}</span>` : '';
-      return `<div class="opt ${cls}" style="cursor:default;padding:9px"><span class="k">${k}</span>${optInner(q['opsi_' + k.toLowerCase()])}${sc}</div>`;
+      return `<div class="opt ${cls}" style="cursor:default;padding:9px"><span class="k">${ABC[pos]}</span>${optInner(q['opsi_' + k.toLowerCase()])}${sc}</div>`;
     }).join('')}</div>
     <div class="explain"><div class="small" style="font-weight:700;margin-bottom:4px">Pembahasan</div><div class="md">${md(q.pembahasan || 'Belum ada pembahasan.')}</div>
+    ${letterNote(q, it.perm)}
     ${mod ? `<div style="margin-top:6px"><a class="small" href="#/modul/${encodeURIComponent(mod.kode)}">Pelajari modul: ${esc(mod.judul)} ›</a></div>` : ''}</div>
   </div>`;
 }

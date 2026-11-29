@@ -99,8 +99,16 @@ class SupabaseBackend {
   async history(userId) {
     const attempts = await this._all(() => this.sb.from('attempts').select('*').eq('user_id', userId).order('finished_at', { ascending: true }));
     const answers = await this._all(() => this.sb.from('answers')
-      .select('attempt_id,question_id,jawaban,benar,skor,waktu_detik,ragu,created_at').eq('user_id', userId).order('id'));
-    return { attempts, answers };
+      .select('attempt_id,question_id,jawaban,benar,skor,waktu_detik,ragu,created_at,subtes,materi,tingkat,gen').eq('user_id', userId).order('id'));
+    let modprog = [];
+    try { modprog = await this._all(() => this.sb.from('module_progress').select('*').eq('user_id', userId)); } catch (e) { console.warn('module_progress', e); }
+    return { attempts, answers, modprog };
+  }
+
+  async saveModuleProgress(userId, rec) {
+    const row = { user_id: userId, kode: rec.kode, read_at: rec.read_at || null, kuis_skor: rec.kuis_skor ?? null, kuis_at: rec.kuis_at || null, updated_at: new Date().toISOString() };
+    const { error } = await this.sb.from('module_progress').upsert(row, { onConflict: 'user_id,kode' });
+    if (error) throw new Error(friendlyError(error));
   }
 
   async submitAttempt(attempt, answers) {
@@ -250,7 +258,12 @@ class DemoBackend {
   }
   async history(userId) {
     const db = this._db();
-    return { attempts: db.attempts.filter(a => a.user_id === userId), answers: db.answers.filter(a => a.user_id === userId) };
+    return { attempts: db.attempts.filter(a => a.user_id === userId), answers: db.answers.filter(a => a.user_id === userId),
+      modprog: (db.modprog || []).filter(m => m.user_id === userId) };
+  }
+  async saveModuleProgress(userId, rec) {
+    const db = this._db(); db.modprog = (db.modprog || []).filter(m => !(m.user_id === userId && m.kode === rec.kode));
+    db.modprog.push({ ...rec, user_id: userId }); this._save(db);
   }
   async submitAttempt(attempt, answers) {
     const db = this._db(); const me = this._me(); if (!me) throw new Error('Belum login');
@@ -263,7 +276,7 @@ class DemoBackend {
   }
   async updateMe(id, patch) {
     const db = this._db(); const u = db.users.find(x => x.id === id);
-    ['full_name', 'target_date'].forEach(k => { if (k in patch) u[k] = patch[k]; });
+    ['full_name', 'target_date', 'program_start'].forEach(k => { if (k in patch) u[k] = patch[k]; });
     this._save(db);
   }
   async changeMyPin(pin) { const db = this._db(); const u = db.users.find(x => x.id === db.session); u.pin = pin; this._save(db); }
@@ -275,7 +288,7 @@ class DemoBackend {
     return db.users.map(u => {
       const at = db.attempts.filter(a => a.user_id === u.id);
       const an = db.answers.filter(a => a.user_id === u.id);
-      const by = s => an.filter(a => qmap.get(a.question_id)?.subtes === s);
+      const by = s => an.filter(a => (a.subtes || qmap.get(a.question_id)?.subtes) === s);
       const acc = arr => arr.length ? Math.round(1000 * arr.filter(a => a.benar).length / arr.length) / 10 : null;
       const tk = by('TKP');
       const tos = at.filter(a => a.mode === 'tryout');
@@ -286,6 +299,7 @@ class DemoBackend {
         rata_tkp: tk.length ? Math.round(100 * tk.reduce((s, a) => s + a.skor, 0) / tk.length) / 100 : null,
         tryout_terakhir: tos.length ? tos[tos.length - 1].total : null,
         tryout_terbaik: tos.length ? Math.max(...tos.map(t => t.total)) : null,
+        modul_tuntas: (db.modprog || []).filter(m => m.user_id === u.id && m.kuis_skor >= 80).length,
         hari_aktif_7: new Set(at.filter(a => new Date(a.finished_at) > weekAgo).map(a => a.finished_at.slice(0, 10))).size,
       };
     });

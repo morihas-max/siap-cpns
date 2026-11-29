@@ -39,7 +39,7 @@ export async function renderAdmin(root) {
       const [rl, rc] = ROLE[u.role];
       return `<a class="item" href="#/admin/user/${u.id}"><div class="ico">${esc((u.full_name || u.username).slice(0, 2).toUpperCase())}</div>
       <div class="grow"><div class="t">${esc(u.full_name || u.username)} <span class="chip ${rc}">${rl}</span></div>
-      <div class="d">${u.last_active ? 'Aktif ' + relTime(u.last_active) : 'Belum pernah latihan'} · ${u.hari_aktif_7}/7 hari · ${u.soal_dikerjakan} soal</div>
+      <div class="d">${u.last_active ? 'Aktif ' + relTime(u.last_active) : 'Belum pernah latihan'} · ${u.hari_aktif_7}/7 hari · ${u.soal_dikerjakan} soal · ${u.modul_tuntas ?? 0} modul tuntas</div>
       <div class="d">TWK ${pct(u.akurasi_twk)} · TIU ${pct(u.akurasi_tiu)} · TKP ${u.rata_tkp ?? '—'} · TO ${u.tryout_terakhir ?? '—'}${u.tryout_terbaik ? ` (terbaik ${u.tryout_terbaik})` : ''}</div></div>${ICON.chev}</a>`;
     }).join('')}`;
   box.querySelector('#add').onclick = () => addUser(() => renderAdmin(root));
