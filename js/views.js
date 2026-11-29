@@ -130,14 +130,53 @@ export function startHarian() {
   startSession({ mode: 'harian', judul: `Latihan Harian ${fmtDate(new Date().toISOString())}`, questions: qs, instant: false });
 }
 
+// Hitung komposisi mini try out dari durasi: tempo SKD = 110 soal / 100 menit, proporsi 30:35:45
+export function miniPlan(menit) {
+  const n = Math.max(5, Math.round(menit * 110 / 100));
+  const twk = Math.max(1, Math.round(n * 30 / 110));
+  const tiu = Math.max(1, Math.round(n * 35 / 110));
+  return { n, TWK: twk, TIU: tiu, TKP: n - twk - tiu, MENIT: menit };
+}
+
 export async function startTryout(mini) {
-  const C = mini ? CONFIG.MINI : CONFIG.TRYOUT;
+  if (mini) return chooseMini();
+  const C = CONFIG.TRYOUT;
   const n = C.TWK + C.TIU + C.TKP;
-  const ok = await confirmBox(mini ? 'Mulai mini try out?' : 'Mulai try out SKD?',
+  const ok = await confirmBox('Mulai try out SKD?',
     `${n} soal (TWK ${C.TWK}, TIU ${C.TIU}, TKP ${C.TKP}) dalam ${C.MENIT} menit. Pembahasan muncul setelah selesai. Sesi tersimpan otomatis jika aplikasi tertutup.`, 'Mulai');
   if (!ok) return;
   const qs = SUBTES.flatMap(s => spreadPick(S.bank.questions, s, C[s], S.an));
-  startSession({ mode: mini ? 'mini' : 'tryout', judul: mini ? 'Mini Try Out' : 'Try Out SKD', questions: qs, limitSec: C.MENIT * 60, instant: false });
+  startSession({ mode: 'tryout', judul: 'Try Out SKD', questions: qs, limitSec: C.MENIT * 60, instant: false });
+}
+
+function chooseMini() {
+  const OPSI = CONFIG.MINI_MENIT || [10, 15, 20, 30, 45, 60];
+  let menit = CONFIG.MINI_DEFAULT || 20;
+  const plan = () => miniPlan(menit);
+  const info = () => { const p = plan(); return `<b>${p.n} soal</b> dalam <b>${p.MENIT} menit</b><br><span class="small muted">TWK ${p.TWK} · TIU ${p.TIU} · TKP ${p.TKP} · tempo sama dengan SKD asli (± 55 detik/soal)</span>`; };
+  modal(`<h2>Mini Try Out</h2>
+    <p class="small muted" style="margin-top:-4px">Berapa lama waktu yang kamu punya sekarang? Jumlah soal menyesuaikan.</p>
+    <div class="seg" id="mm" style="flex-wrap:wrap">${OPSI.map(m => `<button data-m="${m}" class="${m === menit ? 'on' : ''}">${m} mnt</button>`).join('')}</div>
+    <label class="f">Atau isi sendiri (5–100 menit)</label>
+    <input id="mc" class="input" type="number" inputmode="numeric" min="5" max="100" placeholder="mis. 25">
+    <div class="card tight" id="mi" style="margin-top:12px;background:var(--primary-soft);box-shadow:none">${info()}</div>
+    <button class="btn block" id="go">Mulai</button>`, (el, close) => {
+    const refresh = () => { el.querySelector('#mi').innerHTML = info(); };
+    el.querySelectorAll('#mm button').forEach(b => b.onclick = () => {
+      menit = Number(b.dataset.m); el.querySelector('#mc').value = '';
+      el.querySelectorAll('#mm button').forEach(x => x.classList.toggle('on', x === b)); refresh();
+    });
+    el.querySelector('#mc').oninput = e => {
+      const v = Math.round(Number(e.target.value));
+      if (v >= 5 && v <= 100) { menit = v; el.querySelectorAll('#mm button').forEach(x => x.classList.toggle('on', Number(x.dataset.m) === v)); refresh(); }
+    };
+    el.querySelector('#go').onclick = () => {
+      const p = plan();
+      const qs = SUBTES.flatMap(s => spreadPick(S.bank.questions, s, p[s], S.an));
+      close();
+      startSession({ mode: 'mini', judul: `Mini Try Out ${p.MENIT} menit`, questions: qs, limitSec: p.MENIT * 60, instant: false });
+    };
+  });
 }
 
 // ---------------------------------------------------------------- LATIHAN
@@ -148,7 +187,7 @@ export function renderLatihan(root) {
   const mats = an.materi.filter(m => m.subtes === latSub);
   root.innerHTML = `${topbar('Latihan', 'Pilih mode latihan')}
     <button class="item" data-act="harian"><div class="ico" style="background:#FDF1DE;color:#B45309">15</div><div class="grow"><div class="t">Latihan Harian</div><div class="d">Campuran 15 soal, fokus ke materi lemahmu · ±12 menit</div></div>${ICON.chev}</button>
-    <button class="item" data-act="mini"><div class="ico">30</div><div class="grow"><div class="t">Mini Try Out</div><div class="d">30 soal · 27 menit · format CAT</div></div>${ICON.chev}</button>
+    <button class="item" data-act="mini"><div class="ico">⏱</div><div class="grow"><div class="t">Mini Try Out</div><div class="d">Pilih waktu 5–100 menit, jumlah soal menyesuaikan · format CAT</div></div>${ICON.chev}</button>
     <button class="item" data-act="tryout"><div class="ico" style="background:var(--primary);color:#fff">110</div><div class="grow"><div class="t">Try Out SKD Penuh</div><div class="d">110 soal · 100 menit · dinilai dengan ambang batas 65/80/166</div></div>${ICON.chev}</button>
     <button class="item" data-act="ulang" ${wrongN ? '' : 'disabled style="opacity:.55"'}><div class="ico" style="background:var(--bad-soft);color:var(--bad)">${wrongN}</div><div class="grow"><div class="t">Ulang Soal Salah</div><div class="d">${wrongN ? 'Soal yang jawaban terakhirmu masih salah' : 'Belum ada soal salah'}</div></div>${ICON.chev}</button>
 
