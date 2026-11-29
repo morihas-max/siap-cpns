@@ -240,7 +240,7 @@ export function renderResult(root, result, backHref = '#/') {
       const v = skorBy[sb]; const max = maxBy[sb];
       return `<div class="pg-row"><span class="chip ${sb}">${sb}</span><div class="grow"><div class="bar"><i style="width:${max ? v / max * 100 : 0}%"></i></div></div><b>${v}</b><span class="muted small">/ ${max}</span></div>`;
     }).join('')}
-    ${isMini ? `<p class="small muted" style="margin:8px 0 0">Mini try out: skor belum bisa dibandingkan langsung dengan ambang batas karena jumlah soalnya lebih sedikit.</p>` : ''}</div>`;
+    ${isMini ? miniProjection(skorBy, maxBy) : ''}</div>`;
   }
 
   const weakMod = weak ? modulesFor(weak.subtes, weak.materi)[0] : null;
@@ -276,6 +276,18 @@ export function renderResult(root, result, backHref = '#/') {
       startSession({ mode: 'latihan', judul: `Latihan ${dr.dataset.mat}`, subtes: dr.dataset.sub, materi: dr.dataset.mat, questions: pickQuestions(pool, 10, S.an), instant: true });
     });
   };
+}
+
+// Proyeksi skor mini try out ke skala SKD penuh (30/35/45 soal) untuk dibandingkan dengan ambang batas
+function miniProjection(skorBy, maxBy) {
+  const rows = SUBTES.filter(sb => maxBy[sb]).map(sb => {
+    const proj = Math.round(skorBy[sb] / maxBy[sb] * CONFIG.TRYOUT[sb] * 5);
+    const ok = proj >= CONFIG.PG[sb];
+    return `<span class="chip ${ok ? 'ok' : 'bad'}">${sb} ≈ ${proj} ${ok ? '✓' : '✗'}</span>`;
+  });
+  return `<div class="hr"></div><div class="small" style="font-weight:700;margin-bottom:6px">Proyeksi ke skala SKD (ambang batas 65/80/166)</div>
+    <div class="row wrap" style="gap:6px">${rows.join('')}</div>
+    <p class="tiny muted" style="margin:6px 0 0">Perkiraan kasar karena jumlah soalnya lebih sedikit dari SKD asli. Gunakan try out penuh untuk angka yang lebih akurat.</p>`;
 }
 
 export function reviewCard(q, it, no) {
