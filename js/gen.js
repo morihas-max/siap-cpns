@@ -247,10 +247,76 @@ const KATEGORI = [
   ['karyawan divisi data', 'mahir Excel', 'karyawan baru'],
   ['atlet pelatnas', 'menjalani tes kebugaran', 'pelari'],
 ];
+const NEGKAT = [
+  ['orang disiplin', 'terbiasa datang terlambat', 'peserta pelatihan'],
+  ['pegawai berintegritas', 'menerima suap', 'pejabat pengadaan'],
+  ['kendaraan listrik', 'menghasilkan asap knalpot', 'kendaraan dinas'],
+  ['makanan segar', 'mengandung pengawet', 'menu kantin'],
+  ['atlet profesional', 'malas berlatih', 'anggota klub olahraga'],
+];
+const DISJ = [
+  ['kereta tiba pukul 07.00', 'apel pagi ditunda'],
+  ['server kembali normal', 'layanan dialihkan ke loket manual'],
+  ['anggaran disetujui bulan ini', 'program dimulai tahun depan'],
+  ['peserta membawa KTP asli', 'peserta membawa surat keterangan dari Dukcapil'],
+  ['laporan dikirim hari ini', 'tim lembur besok'],
+  ['cuaca cerah', 'upacara dipindah ke aula'],
+];
+const SYARAT = [
+  ['ketua tim', 'berpengalaman minimal dua tahun', 'memiliki sertifikat manajemen proyek'],
+  ['penguji SKB', 'berpendidikan S2', 'memiliki sertifikat asesor'],
+  ['bendahara kegiatan', 'berlatar belakang akuntansi', 'pernah mengikuti pelatihan keuangan negara'],
+  ['instruktur pelatihan', 'pernah menjadi widyaiswara', 'memiliki sertifikat pelatih'],
+];
+const BIIMP = [
+  ['sertifikat', 'hadir minimal 80% sesi', 'lulus ujian akhir'],
+  ['tunjangan kinerja penuh', 'datang tepat waktu setiap hari bulan ini', 'menyelesaikan semua target'],
+  ['beasiswa', 'memiliki IPK minimal 3,5', 'aktif berorganisasi'],
+  ['izin praktik', 'memiliki STR aktif', 'terdaftar di dinas kesehatan'],
+];
 function genSilogisme(R, l) {
-  const kinds = l === 1 ? ['mp', 'mt', 'kategoris'] : l === 2 ? ['rantai', 'disjungsi', 'sebagian', 'mt'] : ['ingkaranJika', 'ingkaranSemua', 'kontraposisi', 'tidakAda', 'tdk'];
+  const kinds = l === 1 ? ['mp', 'mt', 'kategoris', 'disjungsi'] : l === 2 ? ['rantai', 'disjungsi', 'sebagian', 'mt', 'akibat', 'sebab', 'biimp', 'ingkaranSebagian', 'negPartikular'] : ['ingkaranJika', 'ingkaranSemua', 'kontraposisi', 'tidakAda', 'tdk', 'disjJika', 'disjTegas', 'akibat', 'ingkaranAtau'];
   const k = R.pick(kinds); const nm = R.pick(NAMA);
   let soal, ans, ds, why;
+  const ng = s => 'tidak benar bahwa ' + s;
+  if (k === 'akibat' || k === 'sebab') {
+    const [p, q] = R.pick(RANTAI);
+    if (k === 'akibat') { soal = `Jika ${p}, maka ${q}. Diketahui ${q}. Simpulan yang tepat adalah ...`; ans = `Tidak dapat dipastikan apakah ${p}`; ds = [cap(p), cap(ng(p)), `${cap(p)} dan ${q}`, `Jika ${ng(p)}, maka ${ng(q)}`]; why = 'Pola "menegaskan akibat" (p → q; q; maka p) tidak sah. Akibat q bisa muncul dari penyebab lain, jadi p tidak dapat dipastikan. Jebakan favorit: memilih p.'; }
+    else { soal = `Jika ${p}, maka ${q}. Diketahui ${ng(p)}. Simpulan yang tepat adalah ...`; ans = `Tidak dapat dipastikan apakah ${q}`; ds = [cap(ng(q)), cap(q), `${cap(ng(p))} dan ${ng(q)}`, `Jika ${q}, maka ${p}`]; why = 'Pola "menyangkal sebab" (p → q; ~p; maka ~q) tidak sah. q bisa terjadi karena sebab lain. Yang sah hanya modus tollens: ~q, maka ~p.'; }
+    return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
+  }
+  if (k === 'disjTegas' || k === 'ingkaranAtau') {
+    const [p, q] = R.pick(DISJ);
+    if (k === 'disjTegas') { soal = `${cap(p)} atau ${q}. Ternyata ${p}. Simpulan yang tepat adalah ...`; ans = `Tidak dapat dipastikan apakah ${q}`; ds = [cap(ng(q)), cap(q), cap(ng(p)), `Jika ${p}, maka ${ng(q)}`]; why = '"Atau" dalam logika bersifat inklusif: minimal satu benar, boleh keduanya. Bila satu bagian terbukti benar, bagian lain tetap tidak diketahui. "q pasti salah" hanya sah bila soal menulis "salah satu saja" atau "tetapi tidak keduanya".'; }
+    else { soal = `Ingkaran dari "${cap(p)} atau ${q}" adalah ...`; ans = `${cap(ng(p))} dan ${ng(q)}`; ds = [`${cap(ng(p))} atau ${ng(q)}`, `Jika ${ng(p)}, maka ${q}`, `${cap(p)} dan ${q}`, `Jika ${p}, maka ${ng(q)}`]; why = 'Ingkaran p ∨ q adalah ~p ∧ ~q: kedua bagian salah sekaligus. Pilihan "jika tidak p maka q" justru setara dengan pernyataan awal.'; }
+    return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
+  }
+  if (k === 'disjJika') {
+    const [role, c1, c2] = R.pick(SYARAT);
+    soal = `Setiap pegawai yang menjadi ${role} harus ${c1} atau ${c2}. ${nm} menjadi ${role} dan tidak ${c1}. Simpulan yang tepat adalah ...`;
+    ans = `${nm} ${c2}`; ds = [`${nm} tidak memenuhi syarat sebagai ${role}`, `${nm} bukan pegawai`, `${nm} mungkin ${c2}`, 'Tidak dapat disimpulkan'];
+    why = `Dua langkah. Modus ponens: ${nm} ${role}, jadi ${nm} ${c1} atau ${c2}. Silogisme disjungtif: ${nm} tidak ${c1}, jadi ${nm} pasti ${c2}. Jebakan: menganggap "atau" berarti kedua syarat wajib dipenuhi.`;
+    return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
+  }
+  if (k === 'biimp') {
+    const [x, c1, c2] = R.pick(BIIMP); const neg = R.f() < 0.4;
+    if (!neg) { soal = `Seorang peserta memperoleh ${x} jika dan hanya jika ia ${c1} dan ${c2}. ${nm} memperoleh ${x}. Simpulan yang tepat adalah ...`; ans = `${nm} ${c1} dan ${c2}`; ds = [`${nm} ${c1}, tetapi belum tentu ${c2}`, `${nm} ${c2}, tetapi belum tentu ${c1}`, `${nm} cukup memenuhi salah satu syarat`, 'Tidak dapat disimpulkan']; why = 'Biimplikasi berlaku dua arah: memperoleh hasil → kedua syarat (yang dihubungkan "dan") pasti terpenuhi.'; }
+    else { soal = `Seorang peserta memperoleh ${x} jika dan hanya jika ia ${c1} dan ${c2}. ${nm} tidak ${c1}. Simpulan yang tepat adalah ...`; ans = `${nm} tidak memperoleh ${x}`; ds = [`${nm} memperoleh ${x} bila ${c2}`, `${nm} mungkin memperoleh ${x}`, `${nm} tidak ${c2}`, 'Tidak dapat disimpulkan']; why = 'Biimplikasi: syarat tidak terpenuhi → hasil tidak diperoleh. Satu syarat gagal sudah cukup karena kedua syarat dihubungkan "dan". Tentang syarat kedua, tidak ada informasi.'; }
+    return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
+  }
+  if (k === 'negPartikular' || k === 'tidakAda') {
+    const [A, B, C] = R.pick(NEGKAT);
+    if (k === 'negPartikular') { soal = `Tidak ada ${A} yang ${B}. Sebagian ${C} ${B}. Simpulan yang tepat adalah ...`; ans = `Sebagian ${C} bukan ${A}`; ds = [`Semua ${C} bukan ${A}`, `Sebagian ${A} adalah ${C}`, `Tidak ada ${C} yang ${B}`, `Semua ${C} ${B}`]; why = 'Aturan kuantor: ada premis negatif → kesimpulan negatif; ada premis partikular ("sebagian") → kesimpulan partikular. Jadi bentuknya "sebagian … bukan …". Pilihan "semua … bukan" terlalu umum.'; }
+    else { soal = `Tidak ada ${A} yang ${B}. Semua ${C} adalah ${A}. Simpulan yang tepat adalah ...`; ans = `Tidak ada ${C} yang ${B}`; ds = [`Sebagian ${C} ${B}`, `Semua ${C} ${B}`, `Sebagian yang ${B} adalah ${C}`, 'Tidak dapat disimpulkan']; why = 'Premis umum dan negatif → kesimpulan umum dan negatif. Lingkaran C di dalam A, dan A terpisah dari B, jadi C juga terpisah dari B.'; }
+    return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
+  }
+  if (k === 'ingkaranSebagian') {
+    const [A, B] = R.pick(KATEGORI);
+    soal = `Ingkaran dari "Sebagian ${A} ${B}" adalah ...`; ans = `Tidak ada ${A} yang ${B}`;
+    ds = [`Sebagian ${A} tidak ${B}`, `Semua ${A} ${B}`, `Hanya satu ${A} yang ${B}`, `Mayoritas ${A} tidak ${B}`];
+    why = 'Ingkaran "ada/sebagian" adalah "tidak ada". Uji negasi: "sebagian tidak" bisa sama-sama benar dengan pernyataan awal, jadi bukan ingkaran.';
+    return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
+  }
   if (['mp', 'mt', 'rantai', 'ingkaranJika', 'kontraposisi'].includes(k)) {
     const [p, q, r] = R.pick(RANTAI);
     const neg = s => 'tidak benar bahwa ' + s;
@@ -262,10 +328,9 @@ function genSilogisme(R, l) {
   } else {
     const [A, B, C] = R.pick(KATEGORI);
     if (k === 'kategoris') { soal = `Semua ${A} ${B}. ${nm} adalah ${A}. Simpulan yang tepat adalah ...`; ans = `${nm} ${B}`; ds = [`${nm} mungkin ${B}`, `${nm} tidak ${B}`, `Sebagian ${A} tidak ${B}`, 'Tidak dapat disimpulkan']; why = 'Semua A adalah B dan x adalah A, maka x pasti B.'; }
-    if (k === 'disjungsi') { const [x, y] = R.sample(['Medan', 'Padang', 'Pekanbaru', 'Palembang', 'Batam'], 2); soal = `${nm} ditugaskan ke ${x} atau ke ${y}. Ternyata ${nm} tidak ditugaskan ke ${x}. Simpulan yang tepat adalah ...`; ans = `${nm} ditugaskan ke ${y}`; ds = [`${nm} mungkin ditugaskan ke ${y}`, `${nm} tidak ditugaskan ke mana pun`, `${nm} ditugaskan ke ${x} dan ${y}`, 'Tidak dapat disimpulkan']; why = 'Silogisme disjungtif: p atau q, bukan p, maka q (pasti).'; }
+    if (k === 'disjungsi') { const [x, y] = R.sample(['Medan', 'Padang', 'Pekanbaru', 'Palembang', 'Batam'], 2); soal = `${nm} ditugaskan ke ${x} atau ke ${y}. Ternyata ${nm} tidak ditugaskan ke ${x}. Simpulan yang tepat adalah ...`; ans = `${nm} ditugaskan ke ${y}`; ds = [`${nm} mungkin ditugaskan ke ${y}`, `${nm} tidak ditugaskan ke mana pun`, `${nm} ditugaskan ke ${x} dan ${y}`, 'Tidak dapat disimpulkan']; why = 'Silogisme disjungtif: baca "p atau q" sebagai "kalau tidak p, maka q". Diketahui tidak p, jadi q pasti benar (tanpa "mungkin").'; }
     if (k === 'sebagian') { soal = `Semua ${A} ${B}. Sebagian ${C} adalah ${A}. Simpulan yang tepat adalah ...`; ans = `Sebagian ${C} ${B}`; ds = [`Semua ${C} ${B}`, `Sebagian ${C} tidak ${B}`, `Semua yang ${B} adalah ${C}`, 'Tidak dapat disimpulkan']; why = 'Semua A adalah B; sebagian C adalah A, maka sebagian C (yang termasuk A) adalah B.'; }
     if (k === 'ingkaranSemua') { soal = `Ingkaran dari "Semua ${A} ${B}" adalah ...`; ans = `Ada ${A} yang tidak ${B}`; ds = [`Semua ${A} tidak ${B}`, `Tidak ada ${A} yang ${B}`, `Sebagian ${A} ${B}`, `Semua yang ${B} adalah ${A}`]; why = 'Ingkaran "semua" adalah "ada yang tidak" (cukup satu pengecualian).'; }
-    if (k === 'tidakAda') { soal = `Tidak ada ${A} yang ${B}. Semua ${C} adalah ${A}. Simpulan yang tepat adalah ...`; ans = `Tidak ada ${C} yang ${B}`; ds = [`Sebagian ${C} ${B}`, `Semua ${C} ${B}`, `Sebagian yang ${B} adalah ${C}`, 'Tidak dapat disimpulkan']; why = 'Tidak ada A yang B; semua C adalah A, maka tidak ada C yang B.'; }
     if (k === 'tdk') { soal = `Semua ${A} ${B}. Sebagian orang yang ${B} adalah ${C}. Simpulan yang paling tepat adalah ...`; ans = `Tidak dapat dipastikan apakah ada ${A} yang merupakan ${C}`; ds = [`Sebagian ${A} adalah ${C}`, `Semua ${A} adalah ${C}`, `Tidak ada ${A} yang merupakan ${C}`, `Semua ${C} ${B}`]; why = '"Sebagian" pada premis kedua tidak menjamin irisan dengan A. Ini jebakan favorit: jawaban "sebagian" terlihat masuk akal tetapi tidak sah.'; }
   }
   return build(R, base('Silogisme', l, soal, why), ans, R.shuffle(ds));
