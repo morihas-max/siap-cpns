@@ -254,7 +254,41 @@ function team(R, l, build, base) {
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
+// ---------------------------------------------------------------- tipe 5: siapa yang jujur
+function jujur(R, l, build, base) {
+  const n = l === 3 ? 4 : 3;
+  const P = R.sample(['Alya', 'Bima', 'Citra', 'Dewa', 'Eka', 'Fikri', 'Gina', 'Hana'], n);
+  const k = R.pick(l === 3 ? [1, 2] : [1]);
+  // jenis pernyataan: tentang orang lain
+  const mk = me => {
+    const others = P.filter(x => x !== me); const [x, y] = R.sample(others, 2);
+    return R.pick([
+      { t: `"${x} berbohong."`, f: H => !H[x] },
+      { t: `"${x} berkata jujur."`, f: H => H[x] },
+      { t: `"${x} dan ${y} keduanya berbohong."`, f: H => !H[x] && !H[y] },
+      { t: `"Salah satu dari ${x} dan ${y} berbohong."`, f: H => H[x] !== H[y] },
+      { t: `"${x} atau ${y} berkata jujur."`, f: H => H[x] || H[y] },
+    ]);
+  };
+  const S = Object.fromEntries(P.map(x => [x, mk(x)]));
+  const sols = [];
+  for (let m = 0; m < 1 << n; m++) {
+    const H = Object.fromEntries(P.map((x, i) => [x, !!(m >> i & 1)]));
+    if (P.filter(x => H[x]).length !== k) continue;
+    if (P.every(x => S[x].f(H) === H[x])) sols.push(H);
+  }
+  if (sols.length !== 1) return null;
+  const H = sols[0]; const honest = P.filter(x => H[x]);
+  const label = xs => xs.length === 0 ? 'Tidak ada yang jujur' : xs.length === 1 ? `${xs[0]} saja` : xs.join(' dan ');
+  const ans = label(honest);
+  const cand = []; for (let m = 0; m < 1 << n; m++) { const xs = P.filter((x, i) => m >> i & 1); if (xs.length <= 2) cand.push(label(xs)); }
+  const ds = R.shuffle(cand.filter(c => c !== ans)).slice(0, 4);
+  const soal = `${P.map(x => `${x}: ${S[x].t}`).join(' ')} Jika tepat ${k} orang berkata jujur, siapa ${k === 1 ? 'orang' : 'saja orang'} yang berkata jujur?`;
+  const why = `Andaikan tiap kemungkinan ${k === 1 ? 'satu per satu' : 'pasangan'} jujur, lalu cek apakah semua pernyataan konsisten dan jumlah yang jujur tepat ${k}. Hanya ${ans.replace(' saja', '')} yang konsisten: ${P.map(x => `${x} ${H[x] ? 'jujur (pernyataannya benar)' : 'bohong (pernyataannya salah)'}`).join(', ')}. Tips: "X berbohong" berarti pembicara dan X selalu berlawanan.`;
+  return build(R, base('Analitis', l, soal, why), ans, ds);
+}
+
 export function genAnalitis(R, l, build, base) {
-  const kinds = l === 1 ? [linearWho, linearWho, team] : l === 2 ? [linearWho, linearWho, team, circular] : [linearMust, linearMust, circular, team, linearWho];
+  const kinds = l === 1 ? [linearWho, linearWho, team] : l === 2 ? [linearWho, linearWho, team, circular, jujur] : [linearMust, linearMust, circular, team, linearWho, jujur];
   return R.pick(kinds)(R, l, build, base);
 }
