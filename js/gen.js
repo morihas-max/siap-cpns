@@ -2,7 +2,7 @@
 // sehingga soal yang sama selalu bisa dibangun ulang (untuk pembahasan & riwayat).
 // Kunci dihitung oleh kode, bukan ditulis manual.
 import { genAnalitis } from './gen_analitis.js';
-import { genInduktif } from './gen_induktif.js';
+import { genInduktif, genInduktif2 } from './gen_induktif.js';
 
 // ------------------------------------------------------------------ utilitas
 function rng(seed) {
@@ -337,6 +337,28 @@ function genSilogisme(R, l) {
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
+// Deduktif "cek aturan": aturan umum (hanya / otomatis / harus) diterapkan ke beberapa skenario
+const ATURAN = [
+  { x: 'sertifikat', A: ['memiliki pengalaman kerja', 'tidak memiliki pengalaman kerja'], B: ['menyelesaikan praktikum', 'tanpa praktikum'] },
+  { x: 'izin praktik', A: ['memiliki STR aktif', 'tidak memiliki STR aktif'], B: ['lulus uji kompetensi ulang', 'tanpa uji kompetensi ulang'] },
+  { x: 'tunjangan khusus', A: ['bertugas di daerah terpencil', 'tidak bertugas di daerah terpencil'], B: ['menjalani masa kerja minimal 2 tahun', 'dengan masa kerja kurang dari 2 tahun'] },
+  { x: 'beasiswa lanjutan', A: ['aktif berorganisasi', 'tidak aktif berorganisasi'], B: ['lulus wawancara', 'tanpa mengikuti wawancara'] },
+];
+function genAturan(R, l) {
+  const S = R.pick(ATURAN); const T = R.pick([70, 75, 80]); const hi = () => T + R.int(1, 12), lo = () => T - R.int(1, 8);
+  const rules = `1. ${cap(S.x)} hanya dapat diberikan kepada peserta dengan nilai minimal ${T}.\n2. Peserta bernilai minimal ${T} yang ${S.A[0]} otomatis memperoleh ${S.x}.\n3. Peserta bernilai minimal ${T} yang ${S.A[1]} harus ${S.B[0]} agar memperoleh ${S.x}.`;
+  const sc = (n, a, b, get) => ({ t: `Peserta bernilai ${n}, ${a ? S.A[0] : S.A[1]}, ${b ? S.B[0] : S.B[1]}, ${get ? 'memperoleh' : 'tidak memperoleh'} ${S.x}.`, ok: n >= T ? (a ? get : (get ? b : true)) : !get,
+    why: n < T && get ? `melanggar aturan 1 (nilai ${n} < ${T})` : n >= T && a && !get ? 'melanggar aturan 2 (seharusnya otomatis memperoleh)' : n >= T && !a && !b && get ? `melanggar aturan 3 (belum ${S.B[0]})` : 'tidak melanggar' });
+  const good = [() => sc(hi(), true, R.f() < .5, true), () => sc(hi(), false, true, true), () => sc(lo(), R.f() < .5, R.f() < .5, false), () => sc(hi(), false, false, false)];
+  const bad = [() => sc(lo(), true, R.f() < .5, true), () => sc(lo(), false, true, true), () => sc(hi(), true, R.f() < .5, false), () => sc(hi(), false, false, true)];
+  const askOk = R.f() < .6;
+  const ans = R.pick(askOk ? good : bad)(); const ds = R.shuffle(askOk ? bad : good).map(f => f());
+  const soal = `Sebuah lembaga menetapkan ketentuan berikut.\n\n${rules}\n\nSkenario yang ${askOk ? 'TIDAK melanggar' : 'MELANGGAR'} ketentuan tersebut adalah ...`;
+  const why = 'Ini soal deduktif (aturan umum → kasus), jadi jawabannya pasti. Cek syarat mutlak dulu (aturan "hanya": nilai minimal), lalu cabangnya (otomatis = wajib memperoleh; harus = syarat yang diperlukan). ' +
+    [ans, ...ds].map(x => `"${x.t}" ${x.why}`).join('; ') + '.';
+  return build(R, base('Silogisme', l, soal, why), ans.t, ds.map(d => d.t));
+}
+
 // ------------------------------------------------------------------ FIGURAL (SVG)
 const INK = '#1F2937';
 const DEFS = `<defs><pattern id="st" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${INK}" stroke-width="2.2"/></pattern></defs>`;
@@ -528,6 +550,159 @@ function genMatriks(R, l) {
   return figQ(R, 'Penalaran matriks', l, matrixSvg(cells), P, ans, ds.filter(d => d.set.length), k === 'xor' ? 'Kolom 3 = gabungan garis kolom 1 dan 2, tetapi garis yang ada di keduanya HILANG (cek di baris 1 dan 2).' : 'Kolom 3 = gabungan semua garis kolom 1 dan 2; garis yang ada di keduanya tetap digambar satu kali.');
 }
 
+
+// ------------------------------------------------------------------ FIGURAL KOMPOSIT (banyak aturan sekaligus)
+// Satu gambar = bingkai statis (pengecoh) + bentuk utama (berputar, bisa berganti ukuran) + titik hitam & titik putih
+// yang bergerak di 8 posisi bingkai. Setiap pilihan jebakan melanggar TEPAT satu aturan.
+const P8 = [[-37, -37], [0, -37], [37, -37], [37, 0], [37, 37], [0, 37], [-37, 37], [-37, 0]];
+const md8 = x => ((x % 8) + 8) % 8;
+const md360 = x => ((x % 360) + 360) % 360;
+function comp(s) {
+  let o = s.fr ? `<rect x="-37" y="-37" width="74" height="74" fill="none" stroke="${INK}" stroke-width="2.5"/>` : '';
+  o += `<g transform="scale(${s.sz === 0 ? 0.5 : 0.85})">${glyph(s.g, s.a, !!s.m)}</g>`;
+  if (s.p1 != null) { const [x, y] = P8[s.p1]; o += `<circle cx="${x}" cy="${y}" r="${s.r1 || 6.5}" fill="${INK}"/>`; }
+  if (s.p2 != null) { const [x, y] = P8[s.p2]; o += `<circle cx="${x}" cy="${y}" r="${s.r2 || 6.5}" fill="#FFFFFF" stroke="${INK}" stroke-width="2.5"/>`; }
+  if (s.R || s.W) o = `<g transform="rotate(${s.R || 0}) scale(${s.W ? -1 : 1},1)">${o}</g>`;
+  return o;
+}
+const ccanon = s => JSON.stringify({ g: s.g, a: md360(s.a), m: !!s.m, sz: s.sz ?? 1, p1: s.p1 ?? null, p2: s.p2 ?? null, fr: !!s.fr });
+function compQ(R, materi, l, svg, prompt, ans, ds, why) {
+  const b = base(materi, l, `${prompt}\n\n![soal](${dataUrl(svg)})`, why);
+  b.render = st => 'img:' + dataUrl(svgDoc(100, 100, tile(comp(st))));
+  return build(R, b, ans, ds, ccanon);
+}
+const arah = (st, unit) => `${Math.abs(st)} ${unit} ${st > 0 ? 'searah' : 'berlawanan arah'} jarum jam`;
+// pilih jebakan: masing-masing melanggar satu aturan, usahakan setiap aturan menyumbang minimal satu jebakan
+function pickTraps(R, ans, groups) {
+  const seen = new Set([ccanon(ans)]); const out = [];
+  const take = c => { const k = ccanon(c); if (!seen.has(k)) { seen.add(k); out.push(c); return true; } return false; };
+  for (const g of R.shuffle(groups)) for (const c of R.shuffle(g)) if (take(c)) break;
+  for (const c of R.shuffle(groups.flat())) { if (out.length >= 4) break; take(c); }
+  return out.slice(0, 4);
+}
+
+function serialKomposit(R, l) {
+  const g = R.pick(GLYPHS);
+  const rs = l === 1 ? R.pick([90, -90]) : l === 2 ? R.pick([45, -45, 90, -90]) : R.pick([45, -45, 135, -135]);
+  const s1 = R.pick(l === 1 ? [1, -1] : [1, -1, 2, -2]);
+  const use2 = l >= 2, useSz = l === 3 || (l === 2 && R.f() < .4);
+  let s2 = use2 ? R.pick([2, -2, 3, -3, 1, -1].filter(x => x !== s1)) : null;
+  const a0 = R.int(0, 7) * 45, p10 = R.int(0, 7); let p20 = R.int(0, 7), sz0 = R.int(0, 1);
+  const st = i => ({ g, a: a0 + i * rs, p1: md8(p10 + i * s1), p2: use2 ? md8(p20 + i * s2) : null, sz: useSz ? (sz0 + i) % 2 : 1, fr: true });
+  const seq = [0, 1, 2, 3, 4].map(st);
+  if (use2 && seq.some(x => x.p1 === x.p2)) return null;
+  const miss = l === 3 ? R.pick([2, 3, 4]) : l === 2 ? R.pick([3, 4, 4]) : 4;
+  const ans = seq[miss];
+  const groups = [
+    [{ ...ans, a: ans.a + rs }, { ...ans, a: ans.a - rs }, { ...ans, m: true }, { ...ans, a: ans.a - 2 * rs }],
+    [{ ...ans, p1: md8(ans.p1 - s1) }, { ...ans, p1: md8(ans.p1 + s1) }, { ...ans, p1: md8(ans.p1 - 2 * s1) }],
+  ];
+  if (use2) groups.push([{ ...ans, p2: md8(ans.p2 - s2) }, { ...ans, p2: md8(ans.p2 + s2) }, { ...ans, p1: ans.p2, p2: ans.p1 }]);
+  if (useSz) groups.push([{ ...ans, sz: 1 - ans.sz }]);
+  const traps = pickTraps(R, ans, groups.map(gr => gr.filter(c => c.p1 !== c.p2)));
+  if (traps.length < 4) return null;
+  const frames = seq.map((x, i) => i === miss ? null : comp(x));
+  const shown = miss === 4 ? frames.slice(0, 4).concat([null]) : frames;
+  const rules = [`bentuk utama berputar ${rotName(rs)} setiap langkah`, `titik hitam bergeser ${arah(s1, 'posisi')}`];
+  if (use2) rules.push(`titik putih bergeser ${arah(s2, 'posisi')}`);
+  if (useSz) rules.push('ukuran bentuk utama bergantian besar–kecil');
+  const why = `Ada ${rules.length} aturan yang berjalan bersamaan: ${rules.join('; ')}. Bingkai persegi tidak pernah berubah (pengecoh). Lacak satu unsur sampai polanya ketemu, lalu unsur berikutnya. Setiap pilihan salah hanya melanggar satu aturan, jadi cek SEMUA aturan sebelum memilih.`;
+  return compQ(R, 'Serial', l, strip(shown), miss === 4 ? 'Gambar manakah yang melanjutkan pola berikut?' : 'Gambar manakah yang tepat untuk mengisi tanda tanya?', ans, traps, why);
+}
+
+function analogiKomposit(R, l) {
+  const [g1, g2] = R.sample(GLYPHS, 2);
+  const T = { r: R.pick(l === 1 ? [90, -90, 180] : [45, -45, 90, -90, 135]), k1: R.pick([1, -1, 2, -2, 3]), m: l >= 2 && R.f() < .45, sw: l >= 2 && R.f() < .5, sz: l === 3 && R.f() < .6 };
+  const nRules = 2 + (T.m ? 1 : 0) + (T.sw ? 1 : 0) + (T.sz ? 1 : 0);
+  if (l >= 2 && nRules < 3) T.sw = true;
+  const apply = (x, t = T) => {
+    let y = { ...x, a: x.a + t.r, p1: md8(x.p1 + t.k1) };
+    if (t.m) { y.m = !x.m; y.a = -y.a; } // cermin kiri-kanan setelah diputar
+    if (t.sw) { const c = { ...y }; y.p1 = c.p2; y.p2 = c.p1; }
+    if (t.sz) y.sz = 1 - (x.sz ?? 1);
+    return y;
+  };
+  const mk = g => { const p1 = R.int(0, 7); let p2 = R.int(0, 7); if (p2 === p1) p2 = md8(p1 + 4); return { g, a: R.int(0, 7) * 45, m: false, p1, p2, sz: 1, fr: true }; };
+  const A = mk(g1), C = mk(g2); const B = apply(A), D = apply(C);
+  if (B.p1 === B.p2 || D.p1 === D.p2) return null;
+  const terbalik = l === 3 && R.f() < .4;
+  const variants = [{ ...T, r: -T.r }, { ...T, r: T.r + 90 }, { ...T, k1: -T.k1 }, { ...T, k1: T.k1 + 1 }, { ...T, m: !T.m }, { ...T, sw: !T.sw }, ...(T.sz ? [{ ...T, sz: false }] : [])];
+  let ans, traps, svg;
+  if (!terbalik) {
+    ans = D; traps = pickTraps(R, ans, variants.map(v => [apply(C, v)]).concat([[{ ...B, g: g2 }]]));
+    svg = analogSvg(comp(A), comp(B), comp(C));
+  } else {
+    // ? : B = C : D  → cari A dari B (kebalikan dari aturan)
+    ans = A; const inv = v => { // cari x sehingga apply(x, v) = B, dengan mencoba semua kemungkinan
+      for (let a = 0; a < 360; a += 45) for (const m of [false, true]) for (let p1 = 0; p1 < 8; p1++) for (let p2 = 0; p2 < 8; p2++) for (const sz of [0, 1]) {
+        const x = { g: g1, a, m, p1, p2, sz, fr: true }; if (ccanon(apply(x, v)) === ccanon(B)) return x; }
+      return null; };
+    traps = pickTraps(R, ans, variants.map(v => [inv(v)].filter(Boolean)).concat([[{ ...D, g: g1 }]]));
+    const at = (i, inner) => `<g transform="translate(${i * 144},0)">${tile(inner)}</g>`;
+    const sep = (x, t) => `<text x="${x}" y="62" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="${INK}">${t}</text>`;
+    svg = svgDoc(532, 100, at(0, QM) + sep(122, ':') + at(1, comp(B)) + sep(266, '=') + at(2, comp(C)) + sep(410, ':') + at(3, comp(D)));
+  }
+  if (traps.length < 4) return null;
+  const rules = [`bentuk utama diputar ${rotName(T.r)}`, `titik hitam bergeser ${arah(T.k1, 'posisi')}`];
+  if (T.m) rules.push('bentuk utama dicerminkan kiri-kanan');
+  if (T.sw) rules.push('titik hitam dan titik putih bertukar tempat (setelah titik hitam bergeser)');
+  if (T.sz) rules.push('ukuran bentuk utama berubah');
+  const why = (terbalik ? 'Analogi terbalik: yang dicari gambar pertama, jadi jalankan aturan pasangan kanan (C → D) secara MUNDUR dari gambar kedua. ' : '') +
+    `Aturan A → B: ${rules.join('; ')}. Terapkan semuanya ke gambar ketiga. Jebakan umum: lupa salah satu aturan, memutar ke arah yang salah, atau meniru tampilan gambar kedua alih-alih menerapkan aturannya.`;
+  return compQ(R, 'Analogi figural', l, svg, terbalik ? 'Hubungan gambar ketiga dengan keempat sama dengan hubungan gambar pertama dengan kedua. Gambar manakah yang tepat untuk posisi pertama?' : 'Hubungan gambar pertama dengan kedua sama dengan hubungan gambar ketiga dengan gambar ...', ans, traps, why);
+}
+
+function matriksKomposit(R, l) {
+  const gs = R.sample(GLYPHS, 3), rs = R.pick(l === 1 ? [90, -90] : [45, -45, 90, -90]), a0 = R.int(0, 7) * 45;
+  const u = R.pick([1, 2]), v = R.pick([1, -1, 2, 3]), p0 = R.int(0, 7);
+  const latin = l >= 2; const useSz = l === 3;
+  const cell = (r, c) => ({ g: latin ? gs[(r + c) % 3] : gs[r], a: a0 + c * rs, p1: md8(p0 + r * u + c * v), p2: null, sz: useSz ? (r + c) % 2 : 1, fr: true });
+  const mr = l === 3 && R.f() < .5 ? 1 : 2, mc = mr === 1 ? 1 : 2;
+  const ans = cell(mr, mc);
+  const groups = [
+    gs.filter(x => x !== ans.g).map(x => ({ ...ans, g: x })),
+    [{ ...ans, a: ans.a - rs }, { ...ans, a: ans.a + rs }, { ...ans, m: true }],
+    [{ ...ans, p1: md8(ans.p1 - v) }, { ...ans, p1: md8(ans.p1 + v) }, { ...ans, p1: md8(ans.p1 - u) }],
+  ];
+  if (useSz) groups.push([{ ...ans, sz: 1 - ans.sz }]);
+  const traps = pickTraps(R, ans, groups);
+  if (traps.length < 4) return null;
+  const cells = [0, 1, 2].map(r => [0, 1, 2].map(c => r === mr && c === mc ? null : comp(cell(r, c))));
+  const rules = [latin ? 'tiap baris dan kolom memuat ketiga bentuk utama masing-masing sekali' : 'setiap baris memakai satu bentuk utama', `ke kanan, bentuk utama berputar ${rotName(rs)} per kolom`,
+    `titik hitam bergeser ${arah(v, 'posisi')} ke kanan dan ${arah(u, 'posisi')} ke bawah`];
+  if (useSz) rules.push('ukuran besar–kecil berselang-seling seperti papan catur');
+  const why = `Aturan: ${rules.join('; ')}. Bingkai tidak berubah. Uji setiap aturan di baris dan kolom yang lengkap, lalu coret pilihan yang melanggar salah satunya.${mr === 1 ? ' Kotak kosong ada di tengah, jadi aturan bisa dicek dari empat arah.' : ''}`;
+  return compQ(R, 'Penalaran matriks', l, matrixSvg(cells), 'Gambar manakah yang tepat untuk mengisi tanda tanya?', ans, traps, why);
+}
+
+// Ketidaksamaan: empat gambar adalah putaran dari satu susunan yang sama, satu gambar berbeda
+function genBeda(R, l) {
+  const g = R.pick(GLYPHS); const p1 = R.int(0, 7); let p2 = md8(p1 + R.pick([2, 3, 5, 6]));
+  const baseS = { g, a: 0, m: false, p1, p2, sz: 1, fr: false };
+  // hanya putaran 90° agar posisi titik di bingkai persegi tetap tepat
+  const rots = R.shuffle([0, 90, 180, 270]);
+  // putar seluruh susunan: sudut bentuk + posisi titik ikut berputar (90° = 2 posisi)
+  const rot = (s, d) => ({ ...s, a: s.a + d, p1: md8(s.p1 + d / 45), p2: md8(s.p2 + d / 45) });
+  const kinds = l === 1 ? ['warna', 'posisi'] : l === 2 ? ['posisi', 'cermin', 'ukuranTitik'] : ['cermin', 'ukuranTitik', 'posisiDekat'];
+  const k = R.pick(kinds);
+  let odd = { ...baseS };
+  if (k === 'warna') odd = { ...odd, p1: p2, p2: p1 };
+  if (k === 'posisi') odd = { ...odd, p2: md8(p2 + R.pick([2, -2, 4])) };
+  if (k === 'posisiDekat') odd = { ...odd, p2: md8(p2 + R.pick([1, -1])) };
+  if (k === 'cermin') odd = { ...odd, m: true, p1: md8(-p1 + 2), p2: md8(-p2 + 2) }; // cermin kiri-kanan seluruh susunan
+  if (k === 'ukuranTitik') odd = { ...odd, r2: 4 };
+  if (odd.p1 === odd.p2) return null;
+  const same = rots.map(d => rot(baseS, d));
+  const ans = rot(odd, R.pick([0, 90, 180, 270]));
+  const key = x => JSON.stringify({ ...JSON.parse(ccanon(x)), r2: x.r2 || 0 });
+  const b = base('Ketidaksamaan figural', l, 'Empat gambar berikut mengikuti satu susunan yang sama (hanya diputar). Gambar manakah yang BERBEDA?', '');
+  b.render = st => 'img:' + dataUrl(svgDoc(100, 100, tile(comp(st))));
+  const why = { warna: 'Pada gambar yang berbeda, posisi titik hitam dan titik putih tertukar.', posisi: 'Pada gambar yang berbeda, jarak titik putih dari titik hitam tidak sama dengan gambar lain.', posisiDekat: 'Pada gambar yang berbeda, titik putih bergeser satu posisi; perbedaannya kecil sehingga perlu dicek posisi relatifnya terhadap titik hitam dan bentuk utama.',
+    cermin: 'Gambar yang berbeda adalah hasil PENCERMINAN, bukan putaran. Bentuk yang tidak simetris (bendera, kait, kunci, sepatu) tidak bisa kembali ke bentuk semula hanya dengan diputar.', ukuranTitik: 'Pada gambar yang berbeda, ukuran titik putih lebih kecil. Pembedanya ada di unsur yang tidak mencolok.' }[k];
+  b.pembahasan = `${why} Cara cepat: pilih satu unsur patokan (mis. ujung bentuk utama), lalu cek posisi unsur lain relatif terhadapnya di setiap gambar. Cek atribut satu per satu: bentuk, ukuran, warna, posisi, cermin.`;
+  return build(R, b, ans, same, key);
+}
+
 // ------------------------------------------------------------------ API
 function base(materi, l, soal, pembahasan) {
   return { subtes: 'TIU', kelompok: null, materi, tingkat: l, soal, pembahasan, aktif: true };
@@ -543,8 +718,25 @@ export const GEN_TYPES = {
   matriks: { materi: 'Penalaran matriks', fn: genMatriks },
   analitis: { materi: 'Analitis', fn: (R, l) => genAnalitis(R, l, build, base) },
   induktif: { materi: 'Penalaran induktif', fn: (R, l) => genInduktif(R, l, build, base) },
+  // tipe baru dipisah kuncinya agar soal lama (yang tersimpan di riwayat) tetap tampil sama
+  serialk: { materi: 'Serial', fn: serialKomposit, w: 0.6 },
+  analogik: { materi: 'Analogi figural', fn: analogiKomposit, w: 0.6 },
+  matriksk: { materi: 'Penalaran matriks', fn: matriksKomposit, w: 0.6 },
+  beda: { materi: 'Ketidaksamaan figural', fn: genBeda },
+  induktif2: { materi: 'Penalaran induktif', fn: (R, l) => genInduktif2(R, l, build, base), w: 0.45 },
+  aturan: { materi: 'Silogisme', fn: genAturan, w: 0.2 },
 };
-export const GEN_BY_MATERI = Object.fromEntries(Object.entries(GEN_TYPES).map(([t, v]) => [v.materi, t]));
+// materi → tipe utama (dipakai untuk mengecek materi punya generator)
+export const GEN_BY_MATERI = {};
+const GEN_CHOICES = {};
+for (const [t, v] of Object.entries(GEN_TYPES)) { GEN_BY_MATERI[v.materi] ||= t; (GEN_CHOICES[v.materi] ||= []).push([t, v.w ?? 1]); }
+function pickType(materi) {
+  const ch = GEN_CHOICES[materi]; if (!ch) return null;
+  // tipe berbobot w (<1) dipilih dengan peluang w; sisanya tipe utama
+  const extra = ch.filter(([, w]) => w < 1); const r = Math.random(); let acc = 0;
+  for (const [t, w] of extra) { acc += w * (1 - acc); if (r < acc) return t; }
+  return ch.find(([, w]) => w >= 1)?.[0] || ch[0][0];
+}
 export const genId = g => `g-${g.t}-${g.l}-${g.s}`;
 const cache = new Map();
 
@@ -566,6 +758,6 @@ export function genFromId(id) {
 }
 export function newSeed() { return Math.floor(Math.random() * 2 ** 31); }
 export function makeGen(materi, level, seed = newSeed()) {
-  const t = GEN_BY_MATERI[materi]; if (!t) return null;
+  const t = pickType(materi); if (!t) return null;
   return generate({ t, l: Math.max(1, Math.min(3, level)), s: seed });
 }
