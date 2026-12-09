@@ -24,7 +24,7 @@ export const LEVELS = [
 
 // Urutan kurikulum fase fondasi: selang-seling subtes agar tidak bosan
 export const CURRICULUM = ['UMUM-01', 'TIU-01', 'TWK-04', 'TKP-01', 'TIU-04', 'TWK-01', 'TKP-02', 'TIU-05', 'TWK-02', 'TKP-03',
-  'TIU-02', 'TWK-03', 'TKP-04', 'TIU-06', 'TWK-05', 'TKP-05', 'TIU-07', 'TKP-06', 'TIU-03', 'TIU-08', 'TIU-09', 'TIU-10'];
+  'TIU-02', 'TWK-03', 'TKP-04', 'TIU-06', 'TWK-05', 'TKP-05', 'TIU-07', 'TKP-06', 'TIU-03', 'TIU-08', 'TIU-09', 'TIU-10', 'TIU-11'];
 
 // Modul lanjutan berkode akhiran L (mis. TWK-01L); terbuka setelah modul dasarnya tuntas
 export const isLanjut = kode => /L$/.test(kode || '');
