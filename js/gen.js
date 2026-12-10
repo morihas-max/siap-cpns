@@ -165,12 +165,12 @@ function genDeret(R, l) {
     why = `Cara cepat: tulis selisih di bawah deret: ${terms.slice(1).map((t, i) => t - terms[i]).join(', ')}. Selisihnya sendiri naik ${c} setiap langkah, jadi selisih berikutnya ${d}: ${terms[terms.length - 1]} + ${d} = ${ans}.`;
     extra = [ans - c, ans + c, terms[terms.length - 1] + d - 1];
   }
-  if (k === 'selang') { const a = R.int(2, 20), p = R.int(4, 9), m = R.int(1, p - 1); terms = [a]; for (let i = 1; i < 6; i++) terms.push(terms[i - 1] + (i % 2 ? p : -m)); ans = terms[5] + p; why = `Cara cepat: deret naik-turun → tulis selisihnya: bergantian +${p} dan −${m}. Langkah berikutnya +${p}: ${terms[5]} + ${p} = ${ans}.`; extra = [terms[5] - m, ans + m, ans - 1]; }
+  if (k === 'selang') { const a = R.int(2, 20), p = R.int(4, 9), m = R.int(1, p - 1); terms = [a]; for (let i = 1; i < 6; i++) terms.push(terms[i - 1] + (i % 2 ? p : -m)); ans = terms[5] - m; why = `Cara cepat: deret naik-turun → tulis selisihnya: +${p}, −${m}, +${p}, −${m}, +${p}. Langkah terakhir +${p}, jadi berikutnya −${m}: ${terms[5]} − ${m} = ${ans}. Jebakan: mengulang langkah +${p} (hasilnya ${terms[5] + p}).`; extra = [terms[5] + p, ans - 1, ans + 1]; }
   if (k === 'kuadrat') { const s = R.int(1, 6), c = R.pick([0, 1, -1, 2, 3]); terms = [0, 1, 2, 3, 4].map(i => (s + i) ** 2 + c); ans = (s + 5) ** 2 + c; why = `Cara cepat (tanpa mengenali bilangan kuadrat): tulis selisihnya ${terms.slice(1).map((t, i) => t - terms[i]).join(', ')}. Selisih naik 2 setiap langkah, jadi selisih berikutnya ${terms[4] - terms[3] + 2}: ${terms[4]} + ${terms[4] - terms[3] + 2} = ${ans}.`; extra = [ans + 1, ans - 2, terms[4] + (terms[4] - terms[3])]; }
   if (k === 'fibo') { const a = R.int(1, 5), b = R.int(a, a + 5); terms = [a, b]; for (let i = 2; i < 7; i++) terms.push(terms[i - 1] + terms[i - 2]); ans = terms[6] + terms[5]; why = `Cara cepat: tulis selisihnya (${terms.slice(1).map((t, i) => t - terms[i]).join(', ')}). Selisih ikut membesar dan isinya angka-angka dari deret itu sendiri, misalnya ${terms[6]} − ${terms[5]} = ${terms[4]}. Artinya setiap suku = jumlah dua suku sebelumnya: ${terms[5]} + ${terms[6]} = ${ans}.`; extra = [ans - terms[4], ans + 1, terms[6] * 2]; }
   if (k === 'huruf2') { const a = R.int(1, 4); const idx = [a]; for (let i = 1; i < 5; i++) idx.push(idx[i - 1] + i + 1); terms = idx.map(L); const nx = idx[4] + 6; ans = L(nx); why = `Cara cepat: ubah ke angka dengan patokan E = 5, J = 10, O = 15, T = 20, Y = 25: ${idx.join(', ')}. Selisihnya 2, 3, 4, 5, jadi berikutnya +6 = ${nx} = ${ans}.`; extra = [L(nx + 1), L(nx - 1), L(idx[4] + 5)]; isLetter = true; }
   if (k === 'kali_tambah') { const a = R.int(1, 6), m = R.pick([2, 3]), c = R.pick([1, -1, 2, 3]); terms = [a]; for (let i = 1; i < 5; i++) terms.push(terms[i - 1] * m + c); ans = terms[4] * m + c; why = `Cara cepat: tulis selisihnya: ${terms.slice(1).map((t, i) => t - terms[i]).join(', ')}. Setiap selisih = selisih sebelumnya × ${m}, jadi selisih berikutnya ${(terms[4] - terms[3]) * m}: ${terms[4]} + ${(terms[4] - terms[3]) * m} = ${ans}. (Rumus aslinya: suku × ${m} ${c > 0 ? '+ ' + c : '− ' + -c}, tetapi trik selisih ini cukup.)`; extra = [terms[4] * m, ans + 2 * c, terms[4] + (terms[4] - terms[3]) * m]; }
-  if (k === 'campur') { const a = R.int(2, 6), d = R.pick([2, 3]); terms = [a]; for (let i = 1; i < 6; i++) terms.push(i % 2 ? terms[i - 1] * d : terms[i - 1] + d); ans = terms[5] * d; why = `Cara cepat: selisihnya tidak teratur tetapi ada yang kecil tetap (+${d}) berselang-seling dengan lompatan besar → dua operasi bergantian: ×${d} dan +${d}. Giliran berikutnya ×${d}: ${terms[5]} × ${d} = ${ans}.`; extra = [terms[5] + d, ans + d, ans - d]; }
+  if (k === 'campur') { const a = R.int(2, 6), d = R.pick([2, 3]); terms = [a]; for (let i = 1; i < 6; i++) terms.push(i % 2 ? terms[i - 1] * d : terms[i - 1] + d); ans = terms[5] + d; why = `Cara cepat: selisihnya tidak teratur tetapi ada yang kecil tetap (+${d}) berselang-seling dengan lompatan besar → dua operasi bergantian: ×${d}, +${d}, ×${d}, +${d}, ×${d}. Langkah terakhir ×${d}, jadi berikutnya +${d}: ${terms[5]} + ${d} = ${ans}. Jebakan: mengulang ×${d} (hasilnya ${terms[5] * d}).`; extra = [terms[5] * d, ans + 1, ans - 1]; }
   if (k === 'selang2') { const a = R.int(2, 9), b = R.int(30, 60), p = R.pick([2, 3]), m = R.int(3, 7); terms = []; for (let i = 0; i < 4; i++) { terms.push(a * p ** i); terms.push(b - i * m); } terms = terms.slice(0, 7); ans = b - 3 * m; why = `Cara cepat: deret panjang yang naik-turun tidak beraturan → pisahkan suku ganjil dan genap. Suku ganjil: ${terms.filter((x, i) => i % 2 === 0).join(', ')} (×${p}); suku genap: ${terms.filter((x, i) => i % 2).join(', ')} (−${m}). Suku ke-8 adalah suku genap: ${ans}.`; extra = [a * p ** 4, terms[6] * p, ans - m]; }
   if (k === 'huruf3') { const a = R.int(20, 26), b = R.int(1, 4); const idx = []; for (let i = 0; i < 3; i++) { idx.push(a - 2 * i); idx.push(b + 3 * i); } const nx = a - 6; terms = idx.map(L); ans = L(nx); why = `Cara cepat: huruf melompat maju-mundur → pisahkan suku ganjil dan genap, ubah ke angka dengan patokan E = 5, J = 10, O = 15, T = 20, Y = 25. Dua deret: ${idx.filter((x, i) => i % 2 === 0).map(L).join(', ')} (mundur 2) dan ${idx.filter((x, i) => i % 2).map(L).join(', ')} (maju 3). Berikutnya giliran deret pertama: ${ans}.`; extra = [L(b + 9), L(nx - 1), L(nx + 2)]; isLetter = true; }
   const soal = `${terms.join(', ')}, ...`;
@@ -243,7 +243,7 @@ const KATEGORI = [
   ['ASN', 'wajib menjaga netralitas', 'pegawai Dinas Pendidikan'],
   ['peserta yang lolos SKD', 'mengikuti SKB', 'pelamar formasi umum'],
   ['dokter di puskesmas itu', 'memiliki STR aktif', 'tenaga kesehatan'],
-  ['buku di rak A', 'bertema sejarah', 'buku tebal'],
+  ['pustakawan di perpustakaan daerah', 'mengikuti pelatihan katalogisasi', 'pegawai baru'],
   ['karyawan divisi data', 'mahir Excel', 'karyawan baru'],
   ['atlet pelatnas', 'menjalani tes kebugaran', 'pelari'],
 ];
@@ -612,13 +612,13 @@ function serialKomposit(R, l) {
 
 function analogiKomposit(R, l) {
   const [g1, g2] = R.sample(GLYPHS, 2);
-  const T = { r: R.pick(l === 1 ? [90, -90, 180] : [45, -45, 90, -90, 135]), k1: R.pick([1, -1, 2, -2, 3]), m: l >= 2 && R.f() < .45, sw: l >= 2 && R.f() < .5, sz: l === 3 && R.f() < .6 };
-  const nRules = 2 + (T.m ? 1 : 0) + (T.sw ? 1 : 0) + (T.sz ? 1 : 0);
-  if (l >= 2 && nRules < 3) T.sw = true;
+  const T = { r: R.pick(l === 1 ? [90, -90, 180] : [45, -45, 90, -90, 135]), k1: R.pick([1, -1, 2, -2, 3]), m: l >= 2 && R.f() < .45, k2: 0, sz: l === 3 && R.f() < .6 };
+  // titik putih bergeser dengan langkahnya sendiri (bukan bertukar tempat: aturan tukar bisa dibaca sebagai dua pergeseran terpisah sehingga ambigu)
+  if (l >= 2 && (!T.m || R.f() < .5)) T.k2 = R.pick([1, -1, 2, -2, 3, -3, 4].filter(x => x !== T.k1));
   const apply = (x, t = T) => {
     let y = { ...x, a: x.a + t.r, p1: md8(x.p1 + t.k1) };
     if (t.m) { y.m = !x.m; y.a = -y.a; } // cermin kiri-kanan setelah diputar
-    if (t.sw) { const c = { ...y }; y.p1 = c.p2; y.p2 = c.p1; }
+    y.p2 = md8(x.p2 + (t.k2 || 0));
     if (t.sz) y.sz = 1 - (x.sz ?? 1);
     return y;
   };
@@ -626,7 +626,13 @@ function analogiKomposit(R, l) {
   const A = mk(g1), C = mk(g2); const B = apply(A), D = apply(C);
   if (B.p1 === B.p2 || D.p1 === D.p2) return null;
   const terbalik = l === 3 && R.f() < .4;
-  const variants = [{ ...T, r: -T.r }, { ...T, r: T.r + 90 }, { ...T, k1: -T.k1 }, { ...T, k1: T.k1 + 1 }, { ...T, m: !T.m }, { ...T, sw: !T.sw }, ...(T.sz ? [{ ...T, sz: false }] : [])];
+  const variants = [{ ...T, r: -T.r }, { ...T, r: T.r + 90 }, { ...T, k1: -T.k1 }, { ...T, k1: T.k1 + 1 }, { ...T, m: !T.m }, { ...T, k2: -T.k2 || 2 }, { ...T, k2: (T.k2 || 0) + 1 }, ...(T.sz ? [{ ...T, sz: false }] : [])];
+  // cek ambiguitas posisi titik: semua tafsiran yang menjelaskan A → B (geser masing-masing, putar seluruh susunan, cermin seluruh susunan) harus menghasilkan posisi yang sama di D
+  const refl = [i => md8(2 - i), i => md8(6 - i), i => md8(-i), i => md8(4 - i)];
+  const hyps = [x => [md8(x.p1 + T.k1), md8(x.p2 + (T.k2 || 0))]];
+  for (let k = 0; k < 8; k++) if (md8(A.p1 + k) === B.p1 && md8(A.p2 + k) === B.p2) hyps.push(x => [md8(x.p1 + k), md8(x.p2 + k)]);
+  for (const f of refl) if (f(A.p1) === B.p1 && f(A.p2) === B.p2) hyps.push(x => [f(x.p1), f(x.p2)]);
+  if (new Set(hyps.map(h => h(C).join(','))).size > 1) return null;
   let ans, traps, svg;
   if (!terbalik) {
     ans = D; traps = pickTraps(R, ans, variants.map(v => [apply(C, v)]).concat([[{ ...B, g: g2 }]]));
@@ -645,7 +651,7 @@ function analogiKomposit(R, l) {
   if (traps.length < 4) return null;
   const rules = [`bentuk utama diputar ${rotName(T.r)}`, `titik hitam bergeser ${arah(T.k1, 'posisi')}`];
   if (T.m) rules.push('bentuk utama dicerminkan kiri-kanan');
-  if (T.sw) rules.push('titik hitam dan titik putih bertukar tempat (setelah titik hitam bergeser)');
+  if (T.k2) rules.push(`titik putih bergeser ${arah(T.k2, 'posisi')}`); else rules.push('titik putih tetap di tempatnya');
   if (T.sz) rules.push('ukuran bentuk utama berubah');
   const why = (terbalik ? 'Analogi terbalik: yang dicari gambar pertama, jadi jalankan aturan pasangan kanan (C → D) secara MUNDUR dari gambar kedua. ' : '') +
     `Aturan A → B: ${rules.join('; ')}. Terapkan semuanya ke gambar ketiga. Jebakan umum: lupa salah satu aturan, memutar ke arah yang salah, atau meniru tampilan gambar kedua alih-alih menerapkan aturannya.`;
@@ -656,7 +662,10 @@ function matriksKomposit(R, l) {
   const gs = R.sample(GLYPHS, 3), rs = R.pick(l === 1 ? [90, -90] : [45, -45, 90, -90]), a0 = R.int(0, 7) * 45;
   const u = R.pick([1, 2]), v = R.pick([1, -1, 2, 3]), p0 = R.int(0, 7);
   const latin = l >= 2; const useSz = l === 3;
-  const cell = (r, c) => ({ g: latin ? gs[(r + c) % 3] : gs[r], a: a0 + c * rs, p1: md8(p0 + r * u + c * v), p2: null, sz: useSz ? (r + c) % 2 : 1, fr: true });
+  // ukuran mengikuti KOLOM (satu kolom kecil semua) agar bisa dibaca dari setiap bentuk;
+  // pola papan catur dulu ambigu karena berimpit dengan susunan diagonal bentuk
+  const szCol = R.int(0, 2);
+  const cell = (r, c) => ({ g: latin ? gs[(r + c) % 3] : gs[r], a: a0 + c * rs, p1: md8(p0 + r * u + c * v), p2: null, sz: useSz ? (szCol === c ? 0 : 1) : 1, fr: true });
   const mr = l === 3 && R.f() < .5 ? 1 : 2, mc = mr === 1 ? 1 : 2;
   const ans = cell(mr, mc);
   const groups = [
@@ -670,7 +679,7 @@ function matriksKomposit(R, l) {
   const cells = [0, 1, 2].map(r => [0, 1, 2].map(c => r === mr && c === mc ? null : comp(cell(r, c))));
   const rules = [latin ? 'tiap baris dan kolom memuat ketiga bentuk utama masing-masing sekali' : 'setiap baris memakai satu bentuk utama', `ke kanan, bentuk utama berputar ${rotName(rs)} per kolom`,
     `titik hitam bergeser ${arah(v, 'posisi')} ke kanan dan ${arah(u, 'posisi')} ke bawah`];
-  if (useSz) rules.push('ukuran besar–kecil berselang-seling seperti papan catur');
+  if (useSz) rules.push(`bentuk utama di kolom ${szCol + 1} selalu kecil, di kolom lain besar`);
   const why = `Aturan: ${rules.join('; ')}. Bingkai tidak berubah. Uji setiap aturan di baris dan kolom yang lengkap, lalu coret pilihan yang melanggar salah satunya.${mr === 1 ? ' Kotak kosong ada di tengah, jadi aturan bisa dicek dari empat arah.' : ''}`;
   return compQ(R, 'Penalaran matriks', l, matrixSvg(cells), 'Gambar manakah yang tepat untuk mengisi tanda tanya?', ans, traps, why);
 }
