@@ -169,6 +169,32 @@ class SupabaseBackend {
     return this._all(() => this.sb.from('questions').select('*').order('id'));
   }
 
+  // ---- laporan soal
+  async reportQuestion(rec) {
+    const { error } = await this.sb.from('question_reports').insert(rec);
+    if (error) throw new Error(friendlyError(error));
+  }
+  async listReports() {
+    const { data, error } = await this.sb.from('question_reports').select('*').order('created_at', { ascending: false }).limit(300);
+    if (error) throw new Error(friendlyError(error));
+    const { data: ps } = await this.sb.from('profiles').select('id,username,full_name');
+    const pm = new Map((ps || []).map(p => [p.id, p]));
+    return (data || []).map(r => ({ ...r, pelapor: pm.get(r.user_id)?.username || '?' }));
+  }
+  async updateReport(id, patch) {
+    const { error } = await this.sb.from('question_reports').update(patch).eq('id', id);
+    if (error) throw new Error(friendlyError(error));
+  }
+  async setQuestionActive(id, aktif) {
+    const { error } = await this.sb.from('questions').update({ aktif }).eq('id', id);
+    if (error) throw new Error(friendlyError(error));
+  }
+  async questionById(id) {
+    const { data, error } = await this.sb.from('questions').select('*').eq('id', id).maybeSingle();
+    if (error) throw new Error(friendlyError(error));
+    return data;
+  }
+
   async saveQuestion(q) {
     const row = { ...q }; delete row.created_at;
     const req = row.id ? this.sb.from('questions').update(row).eq('id', row.id) : this.sb.from('questions').insert(row);
@@ -335,6 +361,22 @@ class DemoBackend {
   }
   async allQuestions() { return this._questions(); }
   async uploadImages() { throw new Error('Mode demo: gambar dibaca dari folder data/img, unggah hanya tersedia setelah terhubung ke Supabase'); }
+  async reportQuestion(rec) {
+    const db = this._db(); const me = this._me(); if (!me) throw new Error('Belum login');
+    db.reports = db.reports || []; db.reports.unshift({ ...rec, id: Date.now(), user_id: me.id, status: 'baru', created_at: new Date().toISOString() }); this._save(db);
+  }
+  async listReports() {
+    this._requireAdmin(); const db = this._db();
+    return (db.reports || []).map(r => ({ ...r, pelapor: db.users.find(u => u.id === r.user_id)?.username || '?' }));
+  }
+  async updateReport(id, patch) {
+    this._requireAdmin(); const db = this._db(); db.reports = (db.reports || []).map(r => r.id === id ? { ...r, ...patch } : r); this._save(db);
+  }
+  async setQuestionActive(id, aktif) {
+    const q = (await this._questions()).find(x => x.id === id); if (!q) throw new Error('Soal tidak ditemukan');
+    await this.saveQuestion({ ...q, aktif });
+  }
+  async questionById(id) { return (await this._questions()).find(x => x.id === id) || null; }
   async saveQuestion(q) {
     this._requireAdmin(); const db = this._db(); const s = await this._seed();
     if (q.id && s.questions.some(x => x.id === q.id)) db.editedQuestions[q.id] = q;
