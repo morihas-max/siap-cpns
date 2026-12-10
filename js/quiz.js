@@ -146,7 +146,7 @@ function feedback(q, j, perm = null) {
   const head = q.subtes === 'TKP'
     ? `Skor pilihanmu: <b>${r.skor}</b> dari 5${r.skor === 5 ? ' — pilihan terbaik.' : `. Pilihan terbaik: <b>${dispOf(perm, bestOption(q))}</b>.`}`
     : r.benar ? '<b>Benar.</b>' : `<b>Kurang tepat.</b> Kunci: <b>${dispOf(perm, q.kunci)}</b>.`;
-  return `<div class="explain ${r.benar ? 'ok' : 'bad'}"><div>${head}</div>${q.pembahasan ? `<div class="md" style="margin-top:6px">${md(q.pembahasan)}</div>` : ''}${letterNote(q, perm)}</div>`;
+  return `<div class="explain ${r.benar ? 'ok' : 'bad'}"><div>${head}</div>${q.pembahasan ? `<div class="md" style="margin-top:6px">${md(q.pembahasan)}</div>` : ''}${letterNote(q, perm)}${reportBtn(q, j)}</div>`;
 }
 function letterNote(q, perm) {
   return perm && LETTER_REF.test(q.pembahasan || '') ? '<div class="tiny muted" style="margin-top:6px">Catatan: huruf pilihan di pembahasan mengacu ke urutan asli sebelum diacak.</div>' : '';
@@ -356,6 +356,38 @@ export function reviewCard(q, it, no) {
     }).join('')}</div>
     <div class="explain"><div class="small" style="font-weight:700;margin-bottom:4px">Pembahasan</div><div class="md">${md(q.pembahasan || 'Belum ada pembahasan.')}</div>
     ${letterNote(q, it.perm)}
-    ${mod ? `<div style="margin-top:6px"><a class="small" href="#/modul/${encodeURIComponent(mod.kode)}">Pelajari modul: ${esc(mod.judul)} ›</a></div>` : ''}</div>
+    ${mod ? `<div style="margin-top:6px"><a class="small" href="#/modul/${encodeURIComponent(mod.kode)}">Pelajari modul: ${esc(mod.judul)} ›</a></div>` : ''}${reportBtn(q, it.jawaban)}</div>
   </div>`;
 }
+
+// ---------------------------------------------------------------- LAPORKAN SOAL
+const ALASAN = ['Kunci jawaban salah', 'Ada lebih dari satu jawaban benar', 'Soal atau gambar ambigu / tidak jelas', 'Pembahasan salah', 'Pilihan jawaban kembar', 'Salah ketik', 'Lainnya'];
+function reportBtn(q, jawaban) {
+  return `<div style="margin-top:8px;text-align:right"><button class="btn line sm" data-report="${esc(q.id)}" data-jaw="${esc(jawaban || '')}">⚑ Laporkan soal</button></div>`;
+}
+function reportModal(q, jawaban) {
+  modal(`<h2>Laporkan soal</h2>
+    <p class="small muted" style="margin-top:-4px">Laporan masuk ke admin. Soal yang terbukti salah akan dinonaktifkan atau diperbaiki.</p>
+    ${ALASAN.map((a, i) => `<label class="check"><input type="radio" name="al" value="${esc(a)}" ${i === 0 ? 'checked' : ''}> ${esc(a)}</label>`).join('')}
+    <label class="f">Jelaskan singkat (opsional, tapi sangat membantu)</label>
+    <textarea class="input" id="cat" rows="3" placeholder="mis. selisihnya +8, −2, jadi berikutnya −2 = 21"></textarea>
+    <button class="btn block" id="go" style="margin-top:10px">Kirim laporan</button>`, (el, close) => {
+    el.querySelector('#go').onclick = async () => {
+      const b = el.querySelector('#go'); b.disabled = true;
+      const rec = {
+        kode: q.gen ? genId(q.gen) : String(q.kode || q.id), question_id: q.gen ? null : (Number.isFinite(Number(q.id)) ? Number(q.id) : null),
+        gen: q.gen || null, subtes: q.subtes, materi: q.materi,
+        alasan: el.querySelector('input[name=al]:checked').value, catatan: el.querySelector('#cat').value.trim() || null,
+        jawaban: jawaban || null, kunci: q.kunci || null,
+        soal_ringkas: String(q.soal || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '[gambar]').slice(0, 400),
+      };
+      try { await S.backend.reportQuestion(rec); close(); toast('Terima kasih, laporan terkirim'); }
+      catch (e) { b.disabled = false; toast(e.message); }
+    };
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-report]'); if (!b) return;
+  const id = /^\d+$/.test(b.dataset.report) ? Number(b.dataset.report) : b.dataset.report;
+  const q = qById(id) || qById(b.dataset.report); if (q) reportModal(q, b.dataset.jaw); else toast('Soal tidak ditemukan');
+});
