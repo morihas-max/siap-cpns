@@ -4,13 +4,16 @@ import { esc, toast, modal, topbar, relTime, confirmBox, ICON, pct } from './ui.
 import { renderProgres } from './views.js';
 import { validUsername, validPin } from './backend.js';
 import { SUBTES } from './analysis.js';
+import { reviewCard } from './quiz.js';
+import { genFromId } from './gen.js';
 
 const ROLE = { owner: ['Admin utama', ''], coadmin: ['Co-admin', 'warn'], user: ['User', 'gray'] };
 let overview = [];
 let tab = 'users';
+let laporBaru = 0;
 
 function tabs() {
-  return `<div class="seg" id="atab"><button data-t="users" class="${tab === 'users' ? 'on' : ''}">Pengguna</button><button data-t="soal" class="${tab === 'soal' ? 'on' : ''}">Bank soal</button></div>`;
+  return `<div class="seg" id="atab"><button data-t="users" class="${tab === 'users' ? 'on' : ''}">Pengguna</button><button data-t="soal" class="${tab === 'soal' ? 'on' : ''}">Bank soal</button><button data-t="lapor" class="${tab === 'lapor' ? 'on' : ''}">Laporan${laporBaru ? ` (${laporBaru})` : ''}</button></div>`;
 }
 function bindTabs(root) {
   root.querySelectorAll('#atab button').forEach(b => b.onclick = () => { tab = b.dataset.t; renderAdmin(root); });
@@ -21,6 +24,8 @@ export async function renderAdmin(root) {
   bindTabs(root);
   const box = root.querySelector('#ac');
   if (tab === 'soal') return renderSoal(box);
+  if (tab === 'lapor') return renderLaporan(box, root);
+  S.backend.listReports().then(r => { const n = r.filter(x => x.status === 'baru').length; if (n !== laporBaru) { laporBaru = n; const t = root.querySelector('#atab [data-t=lapor]'); if (t) t.textContent = `Laporan${n ? ` (${n})` : ''}`; } }).catch(() => {});
   try { overview = await S.backend.adminOverview(); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const pending = overview.filter(u => !u.approved);
   const act = overview.filter(u => u.approved);
@@ -273,4 +278,67 @@ function download(name, text) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------------------------------------------------------------- LAPORAN SOAL
+const ST = { baru: ['Baru', 'bad'], ditinjau: ['Ditinjau', 'warn'], diperbaiki: ['Diperbaiki', 'ok'], ditolak: ['Ditolak', 'gray'] };
+let laporFilter = 'baru';
+async function renderLaporan(box, root) {
+  let all;
+  try { all = await S.backend.listReports(); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}. Sudah menjalankan 13_laporan_soal.sql?</div>`; return; }
+  laporBaru = all.filter(r => r.status === 'baru').length;
+  const list = all.filter(r => laporFilter === 'semua' || r.status === laporFilter);
+  box.innerHTML = `
+    <div class="seg" id="lf">${['baru', 'ditinjau', 'diperbaiki', 'ditolak', 'semua'].map(f => `<button data-f="${f}" class="${f === laporFilter ? 'on' : ''}">${f === 'semua' ? 'Semua' : ST[f][0]} (${f === 'semua' ? all.length : all.filter(r => r.status === f).length})</button>`).join('')}</div>
+    <p class="small muted" style="margin:10px 4px">Soal bank bisa langsung dinonaktifkan dari sini. Soal otomatis (kode berawalan g-) tidak bisa dinonaktifkan satu per satu: salin laporannya dan kirim ke Claude untuk perbaikan pembuat soalnya.</p>
+    ${list.some(r => r.status === 'baru' || r.status === 'ditinjau') ? '<button class="btn ghost block" id="copyall">Salin semua laporan terbuka (untuk dikirim ke Claude)</button>' : ''}
+    <div style="margin-top:10px">${list.map(r => `<div class="card tight">
+      <div class="row between"><b class="small">${esc(r.kode || '-')}</b><span class="chip ${ST[r.status][1]}">${ST[r.status][0]}</span></div>
+      <div class="small" style="margin-top:4px"><b>${esc(r.alasan)}</b>${r.catatan ? ` — ${esc(r.catatan)}` : ''}</div>
+      <div class="tiny muted">${esc(r.subtes || '')} · ${esc(r.materi || '')} · oleh @${esc(r.pelapor)} · ${relTime(r.created_at)}${r.jawaban ? ` · jawaban pelapor ${esc(r.jawaban)}, kunci ${esc(r.kunci || '?')}` : ''}</div>
+      ${r.catatan_admin ? `<div class="tiny" style="margin-top:4px">Catatan admin: ${esc(r.catatan_admin)}</div>` : ''}
+      <div class="row wrap" style="gap:6px;margin-top:8px">
+        <button class="btn line sm" data-lihat="${r.id}">Lihat soal</button>
+        ${r.question_id ? `<button class="btn line sm" data-off="${r.id}">Nonaktifkan soal</button>` : ''}
+        <button class="btn line sm" data-st="${r.id}">Ubah status</button>
+      </div></div>`).join('') || '<div class="empty">Tidak ada laporan</div>'}</div>`;
+  box.querySelectorAll('#lf button').forEach(b => b.onclick = () => { laporFilter = b.dataset.f; renderLaporan(box, root); });
+  const byId = id => all.find(r => String(r.id) === String(id));
+  const findQ = async r => r.gen || String(r.kode).startsWith('g-') ? genFromId(r.kode) : await S.backend.questionById(r.question_id);
+  box.querySelectorAll('[data-lihat]').forEach(b => b.onclick = async () => {
+    const r = byId(b.dataset.lihat); const q = await findQ(r).catch(() => null);
+    if (!q) { toast('Soal tidak ditemukan (mungkin sudah dihapus)'); return; }
+    modal(`<h2>${esc(r.kode)}</h2>${reviewCard(q, { jawaban: r.jawaban, benar: r.jawaban === q.kunci, skor: 0, waktu: 0 }, '')}
+      <p class="tiny muted">Kunci saat dilaporkan: ${esc(r.kunci || '?')}${q.kunci !== r.kunci ? ` · kunci sekarang: ${esc(q.kunci)} (sudah berubah)` : ''}</p>`, () => {});
+  });
+  box.querySelectorAll('[data-off]').forEach(b => b.onclick = async () => {
+    const r = byId(b.dataset.off);
+    if (!await confirmBox('Nonaktifkan soal?', `Soal ${r.kode} tidak akan muncul lagi di latihan dan try out. Bisa diaktifkan kembali dari tab Bank soal.`, 'Nonaktifkan', true)) return;
+    try {
+      await S.backend.setQuestionActive(r.question_id, false);
+      await S.backend.updateReport(r.id, { status: 'diperbaiki', catatan_admin: 'Soal dinonaktifkan', resolved_at: new Date().toISOString(), resolved_by: S.me.id });
+      await reloadBank(true); toast('Soal dinonaktifkan'); renderLaporan(box, root);
+    } catch (e) { toast(e.message); }
+  });
+  box.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
+    const r = byId(b.dataset.st);
+    modal(`<h2>Status laporan</h2><div class="seg" id="ss">${Object.keys(ST).map(k => `<button data-s="${k}" class="${r.status === k ? 'on' : ''}">${ST[k][0]}</button>`).join('')}</div>
+      <label class="f">Catatan admin</label><textarea class="input" id="ca" rows="2">${esc(r.catatan_admin || '')}</textarea>
+      <button class="btn block" id="go" style="margin-top:10px">Simpan</button>`, (el, close) => {
+      let st = r.status;
+      el.querySelectorAll('#ss button').forEach(x => x.onclick = () => { st = x.dataset.s; el.querySelectorAll('#ss button').forEach(y => y.classList.toggle('on', y === x)); });
+      el.querySelector('#go').onclick = async () => {
+        const done = st === 'diperbaiki' || st === 'ditolak';
+        try { await S.backend.updateReport(r.id, { status: st, catatan_admin: el.querySelector('#ca').value.trim() || null, resolved_at: done ? new Date().toISOString() : null, resolved_by: done ? S.me.id : null }); close(); renderLaporan(box, root); }
+        catch (e) { toast(e.message); }
+      };
+    });
+  });
+  const ca = box.querySelector('#copyall');
+  if (ca) ca.onclick = async () => {
+    const open = all.filter(r => r.status === 'baru' || r.status === 'ditinjau');
+    const txt = 'Laporan soal Siap CPNS\n\n' + open.map((r, i) => `${i + 1}. ${r.kode} (${r.subtes} · ${r.materi})\n   Alasan: ${r.alasan}${r.catatan ? `\n   Catatan: ${r.catatan}` : ''}\n   Jawaban pelapor: ${r.jawaban || '-'} · kunci: ${r.kunci || '-'}\n   Soal: ${r.soal_ringkas || '-'}`).join('\n\n');
+    try { await navigator.clipboard.writeText(txt); toast(`${open.length} laporan disalin`); }
+    catch { modal(`<h2>Salin teks ini</h2><textarea class="input" rows="12">${esc(txt)}</textarea>`, () => {}); }
+  };
 }
